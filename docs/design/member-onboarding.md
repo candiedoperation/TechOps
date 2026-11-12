@@ -101,3 +101,12 @@ separate deployment check. Do not point test servers at production data.
 
 Out of scope: reminder emails, automatic external-tool provisioning, mandatory
 portal lockout, quizzes, analytics and a general-purpose workflow builder.
+
+Verified locally on 12 November 2026: Node 22.23.1, both Nx builds, all 169
+server tests (including 21 onboarding integration tests), all 39 UI tests
+(including 10 onboarding tests), and the pinned Prettier 3.9.10 full-source check
+passed. Chromium fixture checks verified reload/resume, draft save/publication,
+and welcome/editor layouts at a 390-pixel CSS viewport. The viewport check uses
+an iframe, not a physical phone. No live authentication, provisioning or email
+operations were exercised. Existing bundle-size, sidebar duplicate-key and
+Lexical import warnings remain outside this change.
