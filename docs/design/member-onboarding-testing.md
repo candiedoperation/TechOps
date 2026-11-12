@@ -8,7 +8,8 @@ set if it is missing. It preserves test progress on subsequent starts.
 If automatic tasks are disabled, run **Tasks: Run Task > Bring up onboarding**.
 Wait for the API and UI readiness messages. Open http://localhost:5173. Keep
 5173 (UI), 3000 (API/OIDC callback) and 9000 (Authentik) forwarded to the same
-local port numbers on your computer. In VS Code's Ports panel, correct a port
+local port numbers on your computer. The API redirects UI navigation on port
+3000 back to port 5173 in this local configuration, including after sign-in. In VS Code's Ports panel, correct a port
 that was forwarded to an alternate number. Avoid another local app occupying
 those ports. Keep the forwarded ports private.
 
