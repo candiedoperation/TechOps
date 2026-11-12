@@ -18,3 +18,6 @@ peopleportal/server/scripts/.env
 peopleportal/server/scripts/.gitea-app-token
 peopleportal/server/scripts/.gitea-admin-pass
 peopleportal/server/.env.development*
+
+# Local manual-test fixture credentials
+onboarding-test-logins.json

@@ -30,7 +30,9 @@ export class OnboardingController extends Controller {
         if (!userPk) throw new ResourceAccessError(401, "Sign in to continue.");
         if (mutation) {
             const origin = req.get("origin");
-            const base = process.env.PEOPLEPORTAL_BASE_URL;
+            const base =
+                process.env.PEOPLEPORTAL_WEBUI_ORIGIN ||
+                process.env.PEOPLEPORTAL_BASE_URL;
             if (
                 req.get("sec-fetch-site") === "cross-site" ||
                 (origin && (!base || origin !== new URL(base).origin))

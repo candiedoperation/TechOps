@@ -463,3 +463,41 @@ test("new-account acceptance records welcome intent before account creation", as
     assert.equal(await Invite.exists({ _id: invite._id }), null);
     assert.equal((await service.getMine(1, false)).guides[0].scope, "club");
 });
+
+test("explicit frontend origin supports split-port development without admitting other origins", async () => {
+    const controller = new OnboardingController();
+    controller.service = service;
+    const oldBase = process.env.PEOPLEPORTAL_BASE_URL;
+    const oldUi = process.env.PEOPLEPORTAL_WEBUI_ORIGIN;
+    process.env.PEOPLEPORTAL_BASE_URL = "http://localhost:3000";
+    process.env.PEOPLEPORTAL_WEBUI_ORIGIN = "http://localhost:5173";
+    const req = (origin) => ({
+        session: { authorizedUser: { pk: 1 } },
+        get: (key) =>
+            key === "origin"
+                ? origin
+                : key === "sec-fetch-site"
+                  ? "same-site"
+                  : undefined,
+    });
+    try {
+        assert.equal(
+            (await controller.start(req("http://localhost:5173"))).guides[0]
+                .scope,
+            "club",
+        );
+        await assert.rejects(
+            controller.start(req("http://localhost:3000")),
+            (e) => e.status === 403,
+        );
+        await assert.rejects(
+            controller.start(req("https://other.invalid")),
+            (e) => e.status === 403,
+        );
+    } finally {
+        if (oldBase === undefined) delete process.env.PEOPLEPORTAL_BASE_URL;
+        else process.env.PEOPLEPORTAL_BASE_URL = oldBase;
+        if (oldUi === undefined) delete process.env.PEOPLEPORTAL_WEBUI_ORIGIN;
+        else process.env.PEOPLEPORTAL_WEBUI_ORIGIN = oldUi;
+    }
+});

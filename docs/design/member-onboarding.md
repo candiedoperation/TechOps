@@ -71,8 +71,8 @@ page or select a subteam under **Edit a subteam's onboarding**. An unauthorized
 viewer receives an error and no draft content.
 
 Writes reject cross-site fetches and mismatched Origin headers against
-`PEOPLEPORTAL_BASE_URL`. Set that existing configuration to the actual web UI
-origin for each environment. Requests without browser Origin headers still
+`PEOPLEPORTAL_WEBUI_ORIGIN`, falling back to `PEOPLEPORTAL_BASE_URL`. Configure
+the explicit UI origin when the frontend and OIDC callback use different ports. Requests without browser Origin headers still
 require a valid authenticated session.
 
 ## Rollout and verification
