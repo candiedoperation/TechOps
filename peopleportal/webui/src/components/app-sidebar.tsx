@@ -58,6 +58,7 @@ const buildNavMain = (isExecutive: boolean) => {
             icon: Building2,
             isActive: true,
             items: [
+                { icon: BookOpen, title: "Getting started", url: "/welcome" },
                 {
                     icon: PersonStandingIcon,
                     title: "People",

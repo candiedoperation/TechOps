@@ -240,22 +240,28 @@ export const UserOnboarding = () => {
                 }),
             },
         )
-            .then((res) => {
-                toast.success("Onboarding Complete!", {
+            .then(async (res) => {
+                if (!res.ok) {
+                    const error = await res.json().catch(() => ({}));
+                    throw new Error(
+                        error.message ||
+                            "Account setup failed. Please try again.",
+                    );
+                }
+                toast.success("Account ready!", {
                     description:
                         "You'll automatically be redirected to the App Dev Club Portal.",
                 });
 
                 setTimeout(() => {
                     setIsLoading(false);
-                    navigate("/");
+                    navigate("/welcome");
                 }, 1000);
             })
-            .catch(() => {
+            .catch((error: Error) => {
                 setIsLoading(false);
-                toast.error("Onboarding Failed!", {
-                    description:
-                        "Please contact your team's leadership for assistance. Futher information can be found in your invite email.",
+                toast.error("Account Setup Failed", {
+                    description: error.message,
                 });
             });
     };

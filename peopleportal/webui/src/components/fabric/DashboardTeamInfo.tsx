@@ -520,7 +520,42 @@ export const DashboardTeamInfo = () => {
 
             <div className="mt-3">
                 <h3 className="text-lg">Manage Your Team</h3>
-                <div className="flex gap-2 mt-2">
+                {subTeams.filter((team) => !team.attributes.flaggedForDeletion)
+                    .length > 0 && (
+                    <details className="my-2">
+                        <summary className="cursor-pointer text-sm">
+                            Edit a subteam's onboarding
+                        </summary>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            {subTeams
+                                .filter(
+                                    (team) =>
+                                        !team.attributes.flaggedForDeletion,
+                                )
+                                .map((team) => (
+                                    <Button
+                                        key={team.pk}
+                                        variant="outline"
+                                        onClick={() =>
+                                            navigate(
+                                                `/org/teams/${team.pk}/onboarding`,
+                                            )
+                                        }
+                                    >
+                                        {team.attributes.friendlyName ||
+                                            team.name}
+                                    </Button>
+                                ))}
+                        </div>
+                    </details>
+                )}
+                <div className="flex flex-wrap gap-2 mt-2">
+                    <Button
+                        onClick={() => navigate("./onboarding")}
+                        variant="outline"
+                    >
+                        Edit onboarding
+                    </Button>
                     <Button
                         onClick={() => navigate("./recruitment")}
                         variant="outline"

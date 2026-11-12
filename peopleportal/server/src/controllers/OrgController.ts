@@ -17,6 +17,7 @@
 */
 
 import * as express from "express";
+import { OnboardingService } from "../services/OnboardingService";
 import path from "path";
 import { Error, FlattenMaps, HydratedDocument, Types } from "mongoose";
 import {
@@ -2048,6 +2049,13 @@ export class OrgController extends Controller {
             }
         }
 
+        // Persist intent before account creation. Welcome can recover it after a
+        // partial avatar/assignment failure using verified identity + membership.
+        await OnboardingService.planInvite(
+            inviteId,
+            invite.inviteEmail,
+            invite.subteamPk,
+        );
         await this.authentikClient.createNewUser(createUserRequest);
 
         if (req.avatarKey) {
@@ -3133,6 +3141,7 @@ export class OrgController extends Controller {
             }
         }
 
+        await OnboardingService.planMembership(request.userPk, request.groupId);
         const coreAdditionComplete =
             await this.authentikClient.addGroupMember(request);
 
