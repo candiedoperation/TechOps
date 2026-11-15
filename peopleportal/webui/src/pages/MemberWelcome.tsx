@@ -75,7 +75,7 @@ function GuideChecklist({
                     aria-label={`${guide.title} progress`}
                 />
             </CardHeader>
-            <CardContent className="grid gap-6 md:grid-cols-[220px_1fr]">
+            <CardContent className="grid gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
                 <nav
                     aria-label={`${guide.title} steps`}
                     className="flex flex-col gap-1"
@@ -123,6 +123,7 @@ function GuideChecklist({
                     )}
                     <div className="flex flex-wrap items-center gap-3 pt-3">
                         <Button
+                            className="h-auto min-h-9 max-w-full whitespace-normal text-left"
                             disabled={saving || complete}
                             onClick={async () => {
                                 setSaving(true);
@@ -144,9 +145,11 @@ function GuideChecklist({
                             ) : (
                                 <ChevronRight />
                             )}
-                            {complete
-                                ? "Completed"
-                                : "Mark complete and continue"}
+                            <span className="min-w-0 break-words">
+                                {complete
+                                    ? "Completed"
+                                    : "Mark complete and continue"}
+                            </span>
                         </Button>
                         <span className="text-sm text-muted-foreground">
                             Your progress is saved to your account.
