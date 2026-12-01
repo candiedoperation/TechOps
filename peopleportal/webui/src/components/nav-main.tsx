@@ -47,6 +47,7 @@ export function NavMain({
             title: string;
             url: string;
             icon?: LucideIcon;
+            count?: number;
         }[];
     }[];
 }) {
@@ -111,6 +112,14 @@ export function NavMain({
                                                             <span className="ml-1">
                                                                 {subItem.title}
                                                             </span>
+                                                            {subItem.count !== undefined && (
+                                                                <span
+                                                                    className="ml-auto rounded-full bg-sidebar-accent px-1.5 text-xs tabular-nums"
+                                                                    aria-label={`${subItem.count} pending surveys`}
+                                                                >
+                                                                    {subItem.count}
+                                                                </span>
+                                                            )}
                                                         </Link>
                                                     )}
                                                 </SidebarMenuSubButton>
