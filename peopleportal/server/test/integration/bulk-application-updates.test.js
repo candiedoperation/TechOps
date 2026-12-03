@@ -12,11 +12,17 @@ const {
   BulkApplicationRecipientStatus,
   BulkApplicationUpdateJob,
   BulkApplicationUpdateRecipient,
+  BulkApplicationUpdateStatus,
 } = require("../../dist/models/BulkApplicationUpdate.js");
 const { ATSController } = require("../../dist/controllers/ATSController.js");
 const { agendaClient } = require("../../dist/clients/AgendaClient/index.js");
 const { EmailClient } = require("../../dist/clients/EmailClient/index.js");
-const { DefinedJobs } = require("../../dist/clients/AgendaClient/Jobs/index.js");
+const {
+  DefinedJobs,
+  reconcileApplicationStageUpdateLocks,
+  recoverQueuedBulkApplicationUpdates,
+} = require("../../dist/clients/AgendaClient/Jobs/index.js");
+const stageUpdateLocks = require("../../dist/models/application-stage-update-lock.js");
 
 const TEAM_PK = "team-webdev-fa26";
 let mongo;
@@ -171,6 +177,47 @@ test("queues eligible applicants and persists per-recipient validation failures"
   );
 });
 
+test("reserves queued applications against conflicting single and bulk updates", async () => {
+  const { application } = await seedApplication();
+  const controller = controllerWithTeam();
+
+  const queued = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    interviewPayload([String(application._id)]),
+  );
+  assert.equal(queued.queued, true);
+
+  const reservedApplication = await Application.findById(application._id);
+  assert.equal(
+    reservedApplication.stageUpdateLock.operationId,
+    queued.jobId,
+  );
+
+  const singleUpdate = await controller.updateApplicationStage(
+    recruiterRequest(),
+    TEAM_PK,
+    String(application._id),
+    { stage: ApplicationStage.REJECTED },
+  );
+  assert.equal(singleUpdate.error, "UpdateInProgress");
+
+  const overlappingBatch = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.REJECTED,
+    },
+  );
+  assert.equal(overlappingBatch.queuedRecipients, 0);
+  assert.equal(overlappingBatch.validationFailedRecipients, 1);
+  assert.equal(scheduledJobs.length, 1);
+
+  const [card] = await controller.getTeamApplications(TEAM_PK);
+  assert.equal(card.stageUpdatePending, true);
+});
+
 test("worker changes stage, sends the configured template, and persists success", async () => {
   const { applicant, application } = await seedApplication();
   const controller = controllerWithTeam();
@@ -206,6 +253,81 @@ test("worker changes stage, sends the configured template, and persists success"
   assert.equal(recipient.status, BulkApplicationRecipientStatus.SENT);
   assert.ok(recipient.sentAt);
   assert.equal(job.status, "completed");
+  assert.equal(updatedApplication.stageUpdateLock?.operationId, undefined);
+  assert.equal(
+    (await controller.getTeamApplications(TEAM_PK))[0].stageUpdatePending,
+    false,
+  );
+});
+
+test("a lock-release failure does not overwrite a successful email outcome", async () => {
+  const { application } = await seedApplication();
+  const controller = controllerWithTeam();
+  const created = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.REJECTED,
+    },
+  );
+  const originalRelease =
+    stageUpdateLocks.releaseApplicationStageUpdateLock;
+  stageUpdateLocks.releaseApplicationStageUpdateLock = async () => {
+    throw new Error("Mongo temporarily unavailable");
+  };
+  EmailClient.prototype.send = async () => undefined;
+
+  try {
+    await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+      attrs: { data: { jobId: created.jobId } },
+    });
+  } finally {
+    stageUpdateLocks.releaseApplicationStageUpdateLock = originalRelease;
+  }
+
+  const recipient = await BulkApplicationUpdateRecipient.findOne({
+    jobId: created.jobId,
+    applicationId: String(application._id),
+  });
+  assert.equal(recipient.status, BulkApplicationRecipientStatus.SENT);
+  assert.ok(recipient.sentAt);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock.operationId,
+    created.jobId,
+  );
+
+  await reconcileApplicationStageUpdateLocks();
+  const reconciledApplication = await Application.findById(application._id);
+  assert.equal(reconciledApplication.stage, ApplicationStage.REJECTED);
+  assert.equal(reconciledApplication.stageUpdateLock?.operationId, undefined);
+});
+
+test("recovery requeues only persisted queued batches with pending recipients", async () => {
+  const { application: queuedApplication } = await seedApplication();
+  const { application: processingApplication } = await seedApplication();
+  const controller = controllerWithTeam();
+  const queuedBatch = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    interviewPayload([String(queuedApplication._id)]),
+  );
+  const processingBatch = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    interviewPayload([String(processingApplication._id)]),
+  );
+  await BulkApplicationUpdateJob.updateOne(
+    { _id: processingBatch.jobId },
+    { $set: { status: BulkApplicationUpdateStatus.PROCESSING } },
+  );
+
+  const recoveredJobIds = [];
+  await recoverQueuedBulkApplicationUpdates(async (jobId) => {
+    recoveredJobIds.push(jobId);
+  });
+
+  assert.deepEqual(recoveredJobIds, [queuedBatch.jobId]);
 });
 
 test("email failures remain retryable without repeating the stage change", async () => {
@@ -219,7 +341,9 @@ test("email failures remain retryable without repeating the stage change", async
       stage: ApplicationStage.REJECTED,
     },
   );
+  let sendAttempts = 0;
   EmailClient.prototype.send = async () => {
+    sendAttempts += 1;
     throw new Error("SMTP unavailable");
   };
 
@@ -233,12 +357,23 @@ test("email failures remain retryable without repeating the stage change", async
   assert.equal(failedRecipient.status, BulkApplicationRecipientStatus.FAILED);
   assert.equal(failedRecipient.failurePhase, "email");
   assert.ok(failedRecipient.stageChangedAt);
+  assert.ok(failedRecipient.emailAttemptStartedAt);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock.operationId,
+    created.jobId,
+  );
+
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+  assert.equal(sendAttempts, 1, "failed email must not retry automatically");
 
   const originalHistoryLength = (
     await Application.findById(application._id)
   ).stageHistory.length;
   let retriedEmail;
   EmailClient.prototype.send = async (request) => {
+    sendAttempts += 1;
     retriedEmail = request;
   };
   const retryResult = await controller.retryBulkApplicationUpdate(
@@ -260,6 +395,72 @@ test("email failures remain retryable without repeating the stage change", async
   assert.equal(completedRecipient.status, BulkApplicationRecipientStatus.SENT);
   assert.equal(retriedEmail.templateName, "RecruitApplicationDeclined");
   assert.equal(finalApplication.stageHistory.length, originalHistoryLength);
+  assert.equal(finalApplication.stageUpdateLock?.operationId, undefined);
+  assert.ok(completedRecipient.emailAttemptStartedAt);
+});
+
+test("a worker restart does not resend an email with an uncertain outcome", async () => {
+  const { application } = await seedApplication();
+  const controller = controllerWithTeam();
+  const created = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.REJECTED,
+    },
+  );
+  const recipient = await BulkApplicationUpdateRecipient.findOne({
+    jobId: created.jobId,
+  });
+  const changedAt = new Date();
+  const applicationDoc = await Application.findById(application._id);
+  applicationDoc.stage = ApplicationStage.REJECTED;
+  applicationDoc.stageHistory.push({
+    stage: ApplicationStage.REJECTED,
+    changedAt,
+    changedBy: "Recruiter (recruiter)",
+    bulkJobId: created.jobId,
+  });
+  await applicationDoc.save();
+
+  recipient.status = BulkApplicationRecipientStatus.PROCESSING;
+  recipient.stageChangedAt = changedAt;
+  recipient.emailAttemptStartedAt = new Date();
+  await recipient.save();
+
+  let sendAttempts = 0;
+  EmailClient.prototype.send = async () => {
+    sendAttempts += 1;
+  };
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+
+  const interruptedRecipient =
+    await BulkApplicationUpdateRecipient.findById(recipient._id);
+  assert.equal(sendAttempts, 0);
+  assert.equal(
+    interruptedRecipient.status,
+    BulkApplicationRecipientStatus.FAILED,
+  );
+  assert.equal(interruptedRecipient.failurePhase, "email");
+  assert.match(interruptedRecipient.error, /delivery is uncertain/i);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock
+      ?.operationId,
+    created.jobId,
+  );
+
+  const retryResult = await controller.retryBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    created.jobId,
+  );
+  assert.equal(retryResult.queuedRecipients, 1);
+  const retryingRecipient =
+    await BulkApplicationUpdateRecipient.findById(recipient._id);
+  assert.equal(retryingRecipient.emailAttemptStartedAt, undefined);
 });
 
 test("a queue outage is recorded and can be retried", async () => {
@@ -284,6 +485,10 @@ test("a queue outage is recorded and can be retried", async () => {
   });
   assert.equal(failedRecipient.failurePhase, "queue");
   assert.equal(failedRecipient.status, BulkApplicationRecipientStatus.FAILED);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock?.operationId,
+    undefined,
+  );
 
   agendaClient.scheduleJobOnce = async (data) => scheduledJobs.push(data);
   const retryResult = await controller.retryBulkApplicationUpdate(
@@ -295,13 +500,33 @@ test("a queue outage is recorded and can be retried", async () => {
     failedRecipient._id,
   );
   assert.equal(retryResult.queuedRecipients, 1);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock?.operationId,
+    created.jobId,
+  );
   assert.equal(queuedRecipient.status, BulkApplicationRecipientStatus.PENDING);
   assert.equal(queuedRecipient.stageChangedAt, undefined);
   assert.equal(scheduledJobs.length, 1);
+
+  EmailClient.prototype.send = async () => undefined;
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+  assert.equal(
+    (await BulkApplicationUpdateRecipient.findById(failedRecipient._id)).status,
+    BulkApplicationRecipientStatus.SENT,
+  );
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock
+      ?.operationId,
+    undefined,
+  );
 });
 
-test("bulk updates reject stages without a matching status email", async () => {
-  const { application } = await seedApplication();
+test("Potential Hire batches update stages without sending applicant email", async () => {
+  const { applicant, application } = await seedApplication(
+    ApplicationStage.INTERVIEW,
+  );
   const controller = controllerWithTeam();
 
   const result = await controller.createBulkApplicationUpdate(
@@ -310,6 +535,52 @@ test("bulk updates reject stages without a matching status email", async () => {
     {
       applicationIds: [String(application._id)],
       stage: ApplicationStage.POTENTIAL_HIRE,
+    },
+  );
+
+  assert.equal(result.queued, true);
+  assert.equal(result.queuedRecipients, 1);
+  assert.equal(scheduledJobs.length, 1);
+
+  const sent = [];
+  EmailClient.prototype.send = async (request) => {
+    sent.push(request);
+  };
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: result.jobId } },
+  });
+
+  const updatedApplication = await Application.findById(application._id);
+  const recipient = await BulkApplicationUpdateRecipient.findOne({
+    jobId: result.jobId,
+    applicationId: String(application._id),
+  });
+  const summaries = await controller.getBulkApplicationUpdates(
+    recruiterRequest(),
+    TEAM_PK,
+  );
+
+  assert.equal(updatedApplication.stage, ApplicationStage.POTENTIAL_HIRE);
+  assert.equal(updatedApplication.stageHistory.at(-1).bulkJobId, result.jobId);
+  assert.equal(recipient.status, BulkApplicationRecipientStatus.UPDATED);
+  assert.equal(recipient.email, applicant.email);
+  assert.equal(sent.length, 0);
+  assert.equal(
+    summaries.find((summary) => summary.jobId === result.jobId).counts.updated,
+    1,
+  );
+});
+
+test("bulk updates do not support Hired transitions", async () => {
+  const { application } = await seedApplication(ApplicationStage.INTERVIEW);
+  const controller = controllerWithTeam();
+
+  const result = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.HIRED,
     },
   );
 

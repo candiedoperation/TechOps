@@ -30,6 +30,7 @@ export enum BulkApplicationRecipientStatus {
     PENDING = "pending",
     PROCESSING = "processing",
     SENT = "sent",
+    UPDATED = "updated",
     FAILED = "failed",
     VALIDATION_FAILED = "validation_failed",
 }
@@ -64,6 +65,7 @@ export interface IBulkApplicationUpdateRecipient extends Document {
     error?: string | undefined;
     attempts: number;
     stageChangedAt?: Date;
+    emailAttemptStartedAt?: Date;
     sentAt?: Date;
     createdAt: Date;
     updatedAt: Date;
@@ -128,6 +130,7 @@ const BulkApplicationUpdateRecipientSchema =
             error: { type: String },
             attempts: { type: Number, required: true, default: 0 },
             stageChangedAt: { type: Date },
+            emailAttemptStartedAt: { type: Date },
             sentAt: { type: Date },
         },
         { timestamps: true },

@@ -46,6 +46,7 @@ import {
     Application,
     IApplication,
     ApplicationStage,
+    ApplicationEmailStatus,
 } from "../models/Application";
 import {
     BulkApplicationRecipientStatus,
@@ -54,6 +55,10 @@ import {
     BulkApplicationUpdateStatus,
 } from "../models/BulkApplicationUpdate";
 import { isValidApplicationStageTransition } from "../models/application-stage-transitions";
+import {
+    acquireApplicationStageUpdateLock,
+    releaseApplicationStageUpdateLock,
+} from "../models/application-stage-update-lock";
 import { Security } from "tsoa";
 import * as express from "express";
 import { Types } from "mongoose";
@@ -138,9 +143,10 @@ interface ATSKanbanApplicationCard {
      * @maximum 5 Maximum Stars is 5
      */
     stars: number;
+    stageUpdatePending?: boolean;
     latestEmailUpdate?: {
         stage: ApplicationStage;
-        status: BulkApplicationRecipientStatus;
+        status: BulkApplicationRecipientStatus | ApplicationEmailStatus;
         updatedAt: Date;
     };
 }
@@ -796,7 +802,9 @@ export class ATSController extends Controller {
             const applications = await Application.find({
                 teamPk: teamId,
             })
-                .select("applicantId stage rolePreferences appliedAt stars")
+            .select(
+                "applicantId stage rolePreferences appliedAt stars lastEmailUpdate stageUpdateLock",
+            )
                 .populate<{ applicantId: IApplicant }>(
                     "applicantId",
                     "fullName",
@@ -810,8 +818,14 @@ export class ATSController extends Controller {
             const recentUpdates = await BulkApplicationUpdateRecipient.find({
                 teamPk: teamId,
                 applicationId: { $in: applicationIds },
+                targetStage: {
+                    $in: [
+                        ApplicationStage.INTERVIEW,
+                        ApplicationStage.REJECTED,
+                    ],
+                },
             })
-                .sort({ createdAt: -1, _id: -1 })
+                .sort({ updatedAt: -1, _id: -1 })
                 .select("applicationId targetStage status updatedAt")
                 .lean()
                 .exec();
@@ -831,9 +845,34 @@ export class ATSController extends Controller {
             // Map to Kanban-friendly format
             const kanbanData: ATSKanbanApplicationCard[] = applications.map(
                 (app) => {
-                    const latestUpdate = latestUpdateByApplication.get(
+                    const latestBulkUpdate = latestUpdateByApplication.get(
                         app._id.toString(),
                     );
+                    const savedEmailUpdate = app.lastEmailUpdate;
+                    const latestSingleEmailUpdate =
+                        savedEmailUpdate?.stage &&
+                        savedEmailUpdate.status &&
+                        savedEmailUpdate.updatedAt
+                            ? savedEmailUpdate
+                            : undefined;
+                    const latestUpdate =
+                        latestSingleEmailUpdate &&
+                        (!latestBulkUpdate ||
+                            latestSingleEmailUpdate.updatedAt >
+                                latestBulkUpdate.updatedAt)
+                            ? {
+                                  stage: latestSingleEmailUpdate.stage,
+                                  status: latestSingleEmailUpdate.status,
+                                  updatedAt:
+                                      latestSingleEmailUpdate.updatedAt,
+                              }
+                            : latestBulkUpdate
+                              ? {
+                                    stage: latestBulkUpdate.targetStage,
+                                    status: latestBulkUpdate.status,
+                                    updatedAt: latestBulkUpdate.updatedAt,
+                                }
+                              : undefined;
                     return {
                         id: app._id.toString(),
                         applicantId: app.applicantId._id.toString(),
@@ -842,10 +881,13 @@ export class ATSController extends Controller {
                         rolePreferences: app.rolePreferences,
                         appliedAt: app.appliedAt,
                         stars: app.stars || 0,
+                        stageUpdatePending: Boolean(
+                            app.stageUpdateLock?.operationId,
+                        ),
                         ...(latestUpdate
                             ? {
                                   latestEmailUpdate: {
-                                      stage: latestUpdate.targetStage,
+                                      stage: latestUpdate.stage,
                                       status: latestUpdate.status,
                                       updatedAt: latestUpdate.updatedAt,
                                   },
@@ -899,6 +941,12 @@ export class ATSController extends Controller {
                 await BulkApplicationUpdateRecipient.find({
                     teamPk: teamId,
                     applicationId: app._id.toString(),
+                    targetStage: {
+                        $in: [
+                            ApplicationStage.INTERVIEW,
+                            ApplicationStage.REJECTED,
+                        ],
+                    },
                 })
                     .sort({ createdAt: -1, _id: -1 })
                     .select(
@@ -1160,7 +1208,7 @@ export class ATSController extends Controller {
      *
      * - Transitions to **Interview** need Interview Guidelines and Link for Scheduling
      * - Transitions to **Rejected** directly send an email without additional information
-     * - Transitions to **Potential Hire** directly sends an email by auto populating contact info
+     * - Transitions to **Potential Hire** do not notify applicants
      * - Transtions to **Hired** happen based on a ruleset:
      *   - If the user is an existing App Dev member, they are automatically added to the team
      *     and an email is sent notifying them about the change.
@@ -1188,6 +1236,7 @@ export class ATSController extends Controller {
         @Path() applicationId: string,
         @Body() body: ATSUpdateApplicationStageRequest,
     ) {
+        let stageUpdateLockId: string | undefined;
         try {
             const {
                 stage,
@@ -1310,6 +1359,29 @@ export class ATSController extends Controller {
                 application.hiredSubteamPk = hiredSubteamPk;
             }
 
+            const operationId = new Types.ObjectId().toString();
+            const lockAcquired = await acquireApplicationStageUpdateLock(
+                application._id.toString(),
+                teamId,
+                currentStage,
+                operationId,
+                stage,
+            );
+            if (!lockAcquired) {
+                this.setStatus(409);
+                return {
+                    error: "UpdateInProgress",
+                    message:
+                        "This application has another stage update in progress. Refresh and try again.",
+                };
+            }
+            stageUpdateLockId = operationId;
+            application.stageUpdateLock = {
+                operationId,
+                targetStage: stage,
+                lockedAt: new Date(),
+            };
+
             // Update stage and history
             application.stage = stage;
             application.stageHistory.push({
@@ -1321,22 +1393,47 @@ export class ATSController extends Controller {
             /* Save the Application and Send Emails */
             await application.save();
 
+            const sendEmailAndRecordOutcome = async (
+                sendEmail: () => Promise<unknown>,
+            ) => {
+                try {
+                    await sendEmail();
+                } catch (error: unknown) {
+                    application.lastEmailUpdate = {
+                        stage,
+                        status: "failed",
+                        updatedAt: new Date(),
+                    };
+                    await application.save();
+                    throw error;
+                }
+
+                application.lastEmailUpdate = {
+                    stage,
+                    status: "sent",
+                    updatedAt: new Date(),
+                };
+                await application.save();
+            };
+
             /* Get Parent Team Information and Handle Stage Specific Logic */
             if (stage === ApplicationStage.INTERVIEW) {
-                await this.emailClient.send({
-                    to: applicant.email,
-                    cc: [req.session.authorizedUser!.email],
-                    replyTo: [req.session.authorizedUser!.email],
-                    subject: `Next Steps: ${teamInfo.attributes.friendlyName} Interview`,
-                    templateName: "RecruitInterviewRequest",
-                    templateVars: {
-                        applicantName: applicant.fullName,
-                        interviewerName: req.session.authorizedUser!.name,
-                        teamName: teamInfo.attributes.friendlyName,
-                        interviewLink: interviewLink,
-                        interviewGuidelines: interviewGuidelines,
-                    },
-                });
+                await sendEmailAndRecordOutcome(() =>
+                    this.emailClient.send({
+                        to: applicant.email,
+                        cc: [req.session.authorizedUser!.email],
+                        replyTo: [req.session.authorizedUser!.email],
+                        subject: `Next Steps: ${teamInfo.attributes.friendlyName} Interview`,
+                        templateName: "RecruitInterviewRequest",
+                        templateVars: {
+                            applicantName: applicant.fullName,
+                            interviewerName: req.session.authorizedUser!.name,
+                            teamName: teamInfo.attributes.friendlyName,
+                            interviewLink: interviewLink,
+                            interviewGuidelines: interviewGuidelines,
+                        },
+                    }),
+                );
                 /* Potential Hire deliberately notifies nobody. It is an internal
                    grouping the recruiting team uses while deciding, and the old
                    "Waitlisted for ..." mail told applicants they had been passed
@@ -1344,25 +1441,35 @@ export class ATSController extends Controller {
                    2026-09-02. The RecruitPotentialHireInfo template is kept for
                    a future opt-in send. */
             } else if (stage === ApplicationStage.HIRED) {
-                await this.processHiredStageTransition(
-                    req.session.authorizedUser!,
-                    teamInfo,
-                    application,
-                    applicant,
+                await sendEmailAndRecordOutcome(() =>
+                    this.processHiredStageTransition(
+                        req.session.authorizedUser!,
+                        teamInfo,
+                        application,
+                        applicant,
+                    ),
                 );
             } else if (stage === ApplicationStage.REJECTED) {
-                await this.emailClient.send({
-                    to: applicant.email,
-                    cc: [req.session.authorizedUser!.email],
-                    replyTo: [req.session.authorizedUser!.email],
-                    subject: `Update on ${teamInfo.attributes.friendlyName}`,
-                    templateName: "RecruitApplicationDeclined",
-                    templateVars: {
-                        applicantName: applicant.fullName,
-                        teamName: teamInfo.attributes.friendlyName,
-                    },
-                });
+                await sendEmailAndRecordOutcome(() =>
+                    this.emailClient.send({
+                        to: applicant.email,
+                        cc: [req.session.authorizedUser!.email],
+                        replyTo: [req.session.authorizedUser!.email],
+                        subject: `Update on ${teamInfo.attributes.friendlyName}`,
+                        templateName: "RecruitApplicationDeclined",
+                        templateVars: {
+                            applicantName: applicant.fullName,
+                            teamName: teamInfo.attributes.friendlyName,
+                        },
+                    }),
+                );
             }
+
+            await releaseApplicationStageUpdateLock(
+                stageUpdateLockId,
+                application._id.toString(),
+            );
+            stageUpdateLockId = undefined;
 
             return {
                 message: "Stage updated successfully",
@@ -1373,6 +1480,19 @@ export class ATSController extends Controller {
                 },
             };
         } catch (err) {
+            if (stageUpdateLockId) {
+                try {
+                    await releaseApplicationStageUpdateLock(
+                        stageUpdateLockId,
+                        applicationId,
+                    );
+                } catch (releaseError) {
+                    log.error(
+                        { err: releaseError, applicationId },
+                        "Failed to release application stage update lock",
+                    );
+                }
+            }
             log.error({ err: err }, "Error updating application stage");
             this.setStatus(500);
             return {
@@ -1383,8 +1503,8 @@ export class ATSController extends Controller {
     }
 
     /**
-     * Creates a persistent batch stage-change job. Interview and Rejected are
-     * the only bulk stages with applicant-facing status templates.
+     * Creates a persistent batch stage-change job. Interview and Rejected send
+     * applicant emails; Potential Hire is an internal stage with no email.
      */
     @Post("applications/{teamId}/bulk-updates")
     @Tags("Recruitment Actions")
@@ -1423,13 +1543,14 @@ export class ATSController extends Controller {
 
         if (
             body.stage !== ApplicationStage.INTERVIEW &&
-            body.stage !== ApplicationStage.REJECTED
+            body.stage !== ApplicationStage.REJECTED &&
+            body.stage !== ApplicationStage.POTENTIAL_HIRE
         ) {
             this.setStatus(400);
             return {
                 error: "BadRequest",
                 message:
-                    "Bulk email stage updates are available only for Interview and Rejected",
+                    "Bulk stage updates are available only for Interview, Rejected, and Potential Hire",
             };
         }
 
@@ -1476,6 +1597,7 @@ export class ATSController extends Controller {
             new Set(body.applicationIds.map((id) => id.trim())),
         );
         const authorizedUser = req.session.authorizedUser;
+        let reservationOperationId: string | undefined;
         try {
             const teamInfo = await this.getAuthorizedHiringTeam(
                 authorizedUser,
@@ -1525,58 +1647,86 @@ export class ATSController extends Controller {
                 requestedByUsername: authorizedUser.username,
                 status: BulkApplicationUpdateStatus.QUEUED,
             });
+            const lockOperationId = job._id.toString();
+            reservationOperationId = lockOperationId;
 
-            const recipients = uniqueApplicationIds.map((applicationId) => {
-                const application = applicationsById.get(applicationId);
-                if (!application) {
+            const recipients = await Promise.all(
+                uniqueApplicationIds.map(async (applicationId) => {
+                    const application =
+                        applicationsById.get(applicationId);
+                    if (!application) {
+                        return {
+                            jobId: job._id,
+                            teamPk: teamId,
+                            applicationId,
+                            targetStage: body.stage,
+                            status:
+                                BulkApplicationRecipientStatus.VALIDATION_FAILED,
+                            error: "Application not found for this team",
+                            attempts: 0,
+                        };
+                    }
+
+                    const applicant = application.applicantId;
+                    let validationError: string | undefined;
+                    if (application.stageUpdateLock?.operationId) {
+                        validationError =
+                            "Another stage update is already in progress";
+                    } else if (!applicant) {
+                        validationError = "Applicant is unavailable";
+                    } else if (
+                        body.stage !== ApplicationStage.POTENTIAL_HIRE &&
+                        (!applicant.email || !applicant.fullName)
+                    ) {
+                        validationError =
+                            "Applicant name or email is unavailable";
+                    } else if (application.stage === body.stage) {
+                        validationError = `Application is already in ${body.stage}`;
+                    } else if (
+                        !isValidApplicationStageTransition(
+                            application.stage,
+                            body.stage,
+                        )
+                    ) {
+                        validationError = `Invalid transition from ${application.stage} to ${body.stage}`;
+                    }
+
+                    if (!validationError) {
+                        const lockAcquired =
+                            await acquireApplicationStageUpdateLock(
+                                applicationId,
+                                teamId,
+                                application.stage,
+                                lockOperationId,
+                                body.stage,
+                            );
+                        if (!lockAcquired) {
+                            validationError =
+                                "Application stage changed or another stage update is in progress";
+                        }
+                    }
+
                     return {
                         jobId: job._id,
                         teamPk: teamId,
                         applicationId,
+                        ...(applicant
+                            ? {
+                                  applicantId: applicant._id.toString(),
+                                  applicantName: applicant.fullName,
+                                  email: applicant.email,
+                              }
+                            : {}),
+                        previousStage: application.stage,
                         targetStage: body.stage,
-                        status:
-                            BulkApplicationRecipientStatus.VALIDATION_FAILED,
-                        error: "Application not found for this team",
+                        status: validationError
+                            ? BulkApplicationRecipientStatus.VALIDATION_FAILED
+                            : BulkApplicationRecipientStatus.PENDING,
+                        ...(validationError ? { error: validationError } : {}),
                         attempts: 0,
                     };
-                }
-
-                const applicant = application.applicantId;
-                let validationError: string | undefined;
-                if (!applicant || !applicant.email || !applicant.fullName) {
-                    validationError =
-                        "Applicant name or email is unavailable";
-                } else if (application.stage === body.stage) {
-                    validationError = `Application is already in ${body.stage}`;
-                } else if (
-                    !isValidApplicationStageTransition(
-                        application.stage,
-                        body.stage,
-                    )
-                ) {
-                    validationError = `Invalid transition from ${application.stage} to ${body.stage}`;
-                }
-
-                return {
-                    jobId: job._id,
-                    teamPk: teamId,
-                    applicationId,
-                    ...(applicant
-                        ? {
-                              applicantId: applicant._id.toString(),
-                              applicantName: applicant.fullName,
-                              email: applicant.email,
-                          }
-                        : {}),
-                    previousStage: application.stage,
-                    targetStage: body.stage,
-                    status: validationError
-                        ? BulkApplicationRecipientStatus.VALIDATION_FAILED
-                        : BulkApplicationRecipientStatus.PENDING,
-                    ...(validationError ? { error: validationError } : {}),
-                    attempts: 0,
-                };
-            });
+                }),
+            );
 
             await BulkApplicationUpdateRecipient.insertMany(recipients);
             const queuedRecipients = recipients.filter(
@@ -1624,6 +1774,9 @@ export class ATSController extends Controller {
                         },
                     },
                 ).exec();
+                await releaseApplicationStageUpdateLock(
+                    lockOperationId,
+                );
                 job.status = BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS;
                 await job.save();
                 console.error("Failed to schedule bulk application update", error);
@@ -1649,6 +1802,18 @@ export class ATSController extends Controller {
                 validationFailedRecipients,
             };
         } catch (error: unknown) {
+            if (reservationOperationId) {
+                try {
+                    await releaseApplicationStageUpdateLock(
+                        reservationOperationId,
+                    );
+                } catch (releaseError) {
+                    console.error(
+                        "Failed to release application stage update locks:",
+                        releaseError,
+                    );
+                }
+            }
             console.error("Error creating bulk application update:", error);
             this.setStatus(500);
             return {
@@ -1750,6 +1915,8 @@ export class ATSController extends Controller {
                                 BulkApplicationRecipientStatus.PROCESSING
                             ] ?? 0,
                         sent: counts[BulkApplicationRecipientStatus.SENT] ?? 0,
+                        updated:
+                            counts[BulkApplicationRecipientStatus.UPDATED] ?? 0,
                         failed:
                             counts[BulkApplicationRecipientStatus.FAILED] ?? 0,
                         validationFailed:
@@ -1912,18 +2079,73 @@ export class ATSController extends Controller {
                             failurePhase: "email",
                             stageChangedAt: { $ne: null },
                         },
+                        {
+                            failurePhase: "stage",
+                            targetStage: ApplicationStage.POTENTIAL_HIRE,
+                            stageChangedAt: { $ne: null },
+                        },
                         { failurePhase: "queue" },
                     ],
                 }).exec();
-            if (!retryableRecipients.length) {
+            const lockableRecipients = [];
+            for (const recipient of retryableRecipients) {
+                const application = await Application.findOne({
+                    _id: recipient.applicationId,
+                    teamPk: teamId,
+                }).exec();
+                if (!application) continue;
+
+                if (recipient.stageChangedAt) {
+                    const belongsToJob = application.stageHistory.some(
+                        (entry) =>
+                            entry.bulkJobId === job._id.toString() &&
+                            entry.stage === recipient.targetStage,
+                    );
+                    if (
+                        !belongsToJob ||
+                        application.stage !== recipient.targetStage
+                    ) {
+                        continue;
+                    }
+                }
+
+                if (
+                    application.stageUpdateLock?.operationId ===
+                    job._id.toString()
+                ) {
+                    lockableRecipients.push(recipient);
+                    continue;
+                }
+
+                if (application.stageUpdateLock?.operationId) continue;
+
+                const expectedStage = recipient.stageChangedAt
+                    ? recipient.targetStage
+                    : recipient.previousStage;
+                if (
+                    expectedStage &&
+                    (await acquireApplicationStageUpdateLock(
+                        recipient.applicationId,
+                        teamId,
+                        expectedStage,
+                        job._id.toString(),
+                        recipient.targetStage,
+                    ))
+                ) {
+                    lockableRecipients.push(recipient);
+                }
+            }
+
+            if (!lockableRecipients.length) {
                 this.setStatus(409);
                 return {
                     error: "NoRetryableRecipients",
-                    message: "This batch has no eligible failed recipients to retry",
+                    message:
+                        "This batch has no eligible failed recipients to retry",
                 };
             }
 
-            const retryableRecipientIds = retryableRecipients.map(
+            const retryableRecipientIds = lockableRecipients.map(
                 (recipient) => recipient._id.toString(),
             );
             const requeued =
@@ -1936,7 +2158,12 @@ export class ATSController extends Controller {
                     $set: {
                         status: BulkApplicationRecipientStatus.PENDING,
                     },
-                    $unset: { error: 1, failurePhase: 1 },
+                    $unset: {
+                        error: 1,
+                        failurePhase: 1,
+                        emailAttemptStartedAt: 1,
+                        sentAt: 1,
+                    },
                 },
                 ).exec();
             if (requeued.modifiedCount === 0) {
@@ -1973,6 +2200,17 @@ export class ATSController extends Controller {
                             error: `Could not schedule email retry: ${message}`,
                         },
                     },
+                ).exec();
+                await Application.updateMany(
+                    {
+                        "stageUpdateLock.operationId": job._id.toString(),
+                        _id: {
+                            $in: lockableRecipients
+                                .filter((recipient) => !recipient.stageChangedAt)
+                                .map((recipient) => recipient.applicationId),
+                        },
+                    },
+                    { $unset: { stageUpdateLock: 1 } },
                 ).exec();
                 job.status = BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS;
                 await job.save();

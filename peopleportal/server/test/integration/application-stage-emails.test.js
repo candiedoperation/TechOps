@@ -131,6 +131,120 @@ test("no email sent to Potential Hire mentions being waitlisted", async () => {
   assert.doesNotMatch(wording, /RecruitPotentialHireInfo/);
 });
 
+test("a successful single-stage email is persisted and returned for the board", async () => {
+  const { application } = await seedApplication(ApplicationStage.APPLIED);
+  const { controller } = controllerWithCapturedEmail();
+
+  const result = await controller.updateApplicationStage(
+    recruiterRequest(), TEAM_PK, String(application._id),
+    {
+      stage: ApplicationStage.INTERVIEW,
+      interviewLink: "https://example.invalid/interview",
+      interviewGuidelines: "Please prepare to discuss your recent work and interests.",
+    }
+  );
+
+  assert.equal(result.error, undefined);
+  const reloaded = await Application.findById(application._id);
+  assert.equal(reloaded.lastEmailUpdate.stage, ApplicationStage.INTERVIEW);
+  assert.equal(reloaded.lastEmailUpdate.status, "sent");
+
+  const [card] = await controller.getTeamApplications(TEAM_PK);
+  assert.equal(card.latestEmailUpdate.stage, ApplicationStage.INTERVIEW);
+  assert.equal(card.latestEmailUpdate.status, "sent");
+});
+
+test("a failed single-stage email is persisted and returned for the board", async () => {
+  const { application } = await seedApplication(ApplicationStage.APPLIED);
+  const { controller } = controllerWithCapturedEmail();
+  controller.emailClient.send = async () => {
+    throw new Error("Email provider unavailable");
+  };
+
+  const result = await controller.updateApplicationStage(
+    recruiterRequest(), TEAM_PK, String(application._id),
+    {
+      stage: ApplicationStage.INTERVIEW,
+      interviewLink: "https://example.invalid/interview",
+      interviewGuidelines: "Please prepare to discuss your recent work and interests.",
+    }
+  );
+
+  assert.equal(result.error, "ServerError");
+  const reloaded = await Application.findById(application._id);
+  assert.equal(reloaded.stage, ApplicationStage.INTERVIEW);
+  assert.equal(reloaded.lastEmailUpdate.stage, ApplicationStage.INTERVIEW);
+  assert.equal(reloaded.lastEmailUpdate.status, "failed");
+
+  const [card] = await controller.getTeamApplications(TEAM_PK);
+  assert.equal(card.latestEmailUpdate.status, "failed");
+});
+
+test("a successful Hired transition records its email outcome", async () => {
+  const { application } = await seedApplication(ApplicationStage.INTERVIEW);
+  const { controller } = controllerWithCapturedEmail();
+  controller.isValidHireDestination = async () => true;
+  controller.processHiredStageTransition = async () => undefined;
+
+  const result = await controller.updateApplicationStage(
+    recruiterRequest(), TEAM_PK, String(application._id),
+    {
+      stage: ApplicationStage.HIRED,
+      hiredRole: "Software Engineer",
+      hiredSubteamPk: "subteam-webdev-frontend",
+    }
+  );
+
+  assert.equal(result.error, undefined);
+  const reloaded = await Application.findById(application._id);
+  assert.equal(reloaded.lastEmailUpdate.stage, ApplicationStage.HIRED);
+  assert.equal(reloaded.lastEmailUpdate.status, "sent");
+
+  const [card] = await controller.getTeamApplications(TEAM_PK);
+  assert.equal(card.latestEmailUpdate.stage, ApplicationStage.HIRED);
+  assert.equal(card.latestEmailUpdate.status, "sent");
+});
+
+test("a confirmed single-stage update blocks conflicting requests until it finishes", async () => {
+  const { application } = await seedApplication(ApplicationStage.APPLIED);
+  const { controller } = controllerWithCapturedEmail();
+  let releaseEmail;
+  let signalEmailStarted;
+  const emailStarted = new Promise((resolve) => {
+    signalEmailStarted = resolve;
+  });
+  controller.emailClient.send = async () => {
+    signalEmailStarted();
+    await new Promise((resolve) => {
+      releaseEmail = resolve;
+    });
+  };
+
+  const firstUpdate = controller.updateApplicationStage(
+    recruiterRequest(), TEAM_PK, String(application._id),
+    {
+      stage: ApplicationStage.INTERVIEW,
+      interviewLink: "https://example.invalid/interview",
+      interviewGuidelines: "Please prepare to discuss your recent work and interests.",
+    }
+  );
+  await emailStarted;
+
+  const conflictingUpdate = await controller.updateApplicationStage(
+    recruiterRequest(), TEAM_PK, String(application._id),
+    { stage: ApplicationStage.REJECTED }
+  );
+  assert.equal(conflictingUpdate.error, "UpdateInProgress");
+
+  releaseEmail();
+  const completedUpdate = await firstUpdate;
+  assert.equal(completedUpdate.error, undefined);
+  assert.equal(
+    (await Application.findById(application._id)).stageUpdateLock?.operationId,
+    undefined,
+  );
+});
+
 test("the stage change itself still persists", async () => {
   const { application } = await seedApplication(ApplicationStage.INTERVIEW);
   const { controller } = controllerWithCapturedEmail();
@@ -168,17 +282,30 @@ test("Potential Hire cannot be reached directly from Applied", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("Hired and Rejected are terminal", async () => {
+test("Hired and Rejected cannot move to any other stage", async () => {
   for (const terminal of [ApplicationStage.HIRED, ApplicationStage.REJECTED]) {
-    const { application } = await seedApplication(terminal);
-    const { controller } = controllerWithCapturedEmail();
+    for (const target of Object.values(ApplicationStage)) {
+      if (target === terminal) continue;
 
-    const result = await controller.updateApplicationStage(
-      recruiterRequest(), TEAM_PK, String(application._id),
-      { stage: ApplicationStage.INTERVIEW }
-    );
+      const { application } = await seedApplication(terminal);
+      const { controller, sent } = controllerWithCapturedEmail();
+      const originalHistoryLength = application.stageHistory.length;
 
-    assert.equal(result.error, "BadRequest", `${terminal} should accept no onward transition`);
+      const result = await controller.updateApplicationStage(
+        recruiterRequest(), TEAM_PK, String(application._id),
+        { stage: target }
+      );
+
+      assert.equal(
+        result.error,
+        "BadRequest",
+        `${terminal} should not transition to ${target}`,
+      );
+      const unchanged = await Application.findById(application._id);
+      assert.equal(unchanged.stage, terminal);
+      assert.equal(unchanged.stageHistory.length, originalHistoryLength);
+      assert.deepEqual(sent, []);
+    }
   }
 });
 

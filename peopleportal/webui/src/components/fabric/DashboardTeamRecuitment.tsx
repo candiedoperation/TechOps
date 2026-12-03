@@ -45,6 +45,8 @@ import {
     Loader2,
     Loader2Icon,
     ExternalLinkIcon,
+    CheckIcon,
+    XIcon,
     ChevronLeft,
     ChevronRight,
     MailIcon,
@@ -111,6 +113,7 @@ interface BulkApplicationUpdateJobSummary {
         pending: number;
         processing: number;
         sent: number;
+        updated: number;
         failed: number;
         validationFailed: number;
     };
@@ -131,9 +134,50 @@ interface BulkApplicationUpdateDetails {
         failurePhase?: string;
         error?: string;
         attempts: number;
+        stageChangedAt?: string;
         sentAt?: string;
         createdAt: string;
     }[];
+}
+
+function EmailStatusIndicator({
+    status,
+    stage,
+}: {
+    status: string;
+    stage: string;
+}) {
+    if (status === "updated") return null;
+
+    const sent = status === "sent";
+    const failed = status === "failed" || status === "validation_failed";
+    const label = sent
+        ? `Email sent for ${stage}`
+        : failed
+          ? `Email not sent for ${stage}`
+          : `Email ${status.replace(/_/g, " ")} for ${stage}`;
+
+    return (
+        <span
+            role="img"
+            aria-label={label}
+            title={label}
+            className={`ml-auto inline-flex items-center gap-0.5 ${
+                sent
+                    ? "text-green-700"
+                    : failed
+                      ? "text-red-700"
+                      : "text-amber-700"
+            }`}
+        >
+            <MailIcon className="h-3 w-3" />
+            {sent ? (
+                <CheckIcon className="h-3 w-3" />
+            ) : failed ? (
+                <XIcon className="h-3 w-3" />
+            ) : null}
+        </span>
+    );
 }
 
 async function fetchBulkUpdate<T>(
@@ -234,6 +278,9 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
     >([]);
     const [bulkUpdateDialogOpen, setBulkUpdateDialogOpen] =
         React.useState(false);
+    const [bulkDragTargetStage, setBulkDragTargetStage] = React.useState<
+        string | null
+    >(null);
     const [bulkTargetStage, setBulkTargetStage] = React.useState("");
     const [bulkInterviewLink, setBulkInterviewLink] = React.useState("");
     const [bulkInterviewGuidelines, setBulkInterviewGuidelines] =
@@ -356,6 +403,13 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
         newStage: string,
     ) {
         if (currentStage === newStage || isStageSubmitting) return;
+        const application = applications.find(
+            (candidate) => candidate.id === applicationId,
+        );
+        if (application?.stageUpdatePending) {
+            toast.error("This application has a confirmed update in progress.");
+            return;
+        }
         // 1. Validate
         if (!validateTransition(currentStage, newStage)) {
             toast.error("Invalid Stage Transition", {
@@ -455,6 +509,39 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
             applications.find((a) => a.id === over.id)?.stage ??
             stages.find((stage) => stage.id === over.id)?.id;
         if (app && targetStage) {
+            if (app.stageUpdatePending) {
+                toast.error(
+                    "This application has a confirmed update in progress.",
+                );
+                return;
+            }
+            if (
+                selectedApplicationIds.length > 1 &&
+                selectedApplicationIds.includes(app.id)
+            ) {
+                if (selectedApplicationIds.length > 100) {
+                    toast.error(
+                        "Bulk updates are limited to 100 applications.",
+                    );
+                    return;
+                }
+                if (targetStage === "Hired") {
+                    toast.error(
+                        "Hired status cannot be set by bulk drag. Move applicants individually.",
+                    );
+                    return;
+                }
+                if (targetStage === "Applied") {
+                    toast.error(
+                        "Applications cannot be moved back to Applied.",
+                    );
+                    return;
+                }
+                setBulkTargetStage(targetStage);
+                setBulkDragTargetStage(targetStage);
+                setBulkUpdateDialogOpen(true);
+                return;
+            }
             initiateStageUpdate(app.id, app.stage, targetStage);
         }
     }
@@ -538,6 +625,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                 setActiveBulkUpdateId(data.jobId);
                 setActiveBulkUpdate(null);
                 setBulkUpdateDialogOpen(false);
+                setBulkDragTargetStage(null);
                 setSelectedApplicationIds([]);
                 await Promise.all([
                     refreshBulkUpdateJobs(),
@@ -862,6 +950,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                             <Button
                                 onClick={() => {
                                     setBulkTargetStage("");
+                                    setBulkDragTargetStage(null);
                                     setBulkUpdateDialogOpen(true);
                                 }}
                                 disabled={selectedApplicationIds.length === 0}
@@ -870,14 +959,22 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                 {selectedApplicationIds.length})
                             </Button>
                             {selectedApplicationIds.length > 0 && (
-                                <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                        setSelectedApplicationIds([])
-                                    }
-                                >
-                                    Clear selection
-                                </Button>
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() =>
+                                            setSelectedApplicationIds([])
+                                        }
+                                    >
+                                        Clear selection
+                                    </Button>
+                                    {selectedApplicationIds.length > 1 && (
+                                        <span className="text-sm text-muted-foreground">
+                                            Drag a selected card to a status to
+                                            queue the group (Hired excluded).
+                                        </span>
+                                    )}
+                                </>
                             )}
                             {bulkUpdateJobs.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1">
@@ -897,8 +994,14 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                 );
                                             }}
                                         >
-                                            {job.targetStage}: {job.counts.sent}/
-                                            {job.counts.total} sent
+                                            {job.targetStage}:{" "}
+                                            {job.targetStage === "Potential Hire"
+                                                ? job.counts.updated
+                                                : job.counts.sent}
+                                            /{job.counts.total}{" "}
+                                            {job.targetStage === "Potential Hire"
+                                                ? "moved"
+                                                : "sent"}
                                             {job.counts.failed +
                                                 job.counts.validationFailed >
                                             0
@@ -947,6 +1050,15 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                         <KanbanCard
                                                             id={item.id}
                                                             name={item.name}
+                                                            disabled={
+                                                                item.stageUpdatePending ||
+                                                                review.stage.isPending ||
+                                                                isSubmittingBulkUpdate ||
+                                                                item.stage ===
+                                                                    "Rejected" ||
+                                                                item.stage ===
+                                                                    "Hired"
+                                                            }
                                                             className="bg-background hover:bg-muted/50 transition-colors border-border p-3"
                                                             onClick={() =>
                                                                 selectApplication(
@@ -959,6 +1071,15 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                                     <div className="flex min-w-0 items-center gap-1">
                                                                         <Checkbox
                                                                             aria-label={`Select ${item.name}`}
+                                                                            disabled={
+                                                                                item.stageUpdatePending ||
+                                                                                review.stage.isPending ||
+                                                                                isSubmittingBulkUpdate ||
+                                                                                item.stage ===
+                                                                                    "Rejected" ||
+                                                                                item.stage ===
+                                                                                    "Hired"
+                                                                            }
                                                                             checked={selectedApplicationIds.includes(
                                                                                 item.id,
                                                                             )}
@@ -1044,29 +1165,18 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                                         }
                                                                     />
                                                                     {item.latestEmailUpdate && (
-                                                                        <Badge
-                                                                            variant="outline"
-                                                                            className={`ml-auto text-[9px] ${
-                                                                                item.latestEmailUpdate
-                                                                                    .status ===
-                                                                                "sent"
-                                                                                    ? "border-green-300 text-green-700"
-                                                                                    : item.latestEmailUpdate
-                                                                                            .status ===
-                                                                                        "failed"
-                                                                                      ? "border-red-300 text-red-700"
-                                                                                      : "border-amber-300 text-amber-700"
-                                                                            }`}
-                                                                        >
-                                                                            {
-                                                                                item.latestEmailUpdate
+                                                                        <EmailStatusIndicator
+                                                                            status={
+                                                                                item
+                                                                                    .latestEmailUpdate
                                                                                     .status
-                                                                            }{" "}
-                                                                            {
-                                                                                item.latestEmailUpdate
+                                                                            }
+                                                                            stage={
+                                                                                item
+                                                                                    .latestEmailUpdate
                                                                                     .stage
                                                                             }
-                                                                        </Badge>
+                                                                        />
                                                                     )}
                                                                 </div>
                                                             </div>
@@ -1834,7 +1944,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
 
                             <div className="flex flex-col gap-2">
                                 <p className="text-lg text-muted-foreground">
-                                    Applicant email updates
+                                    Batch email history
                                 </p>
                                 {selectedApplicationDetails?.emailUpdates
                                     ?.length ? (
@@ -1847,16 +1957,15 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span>
-                                                            {update.stage} ·{" "}
-                                                            {new Date(
-                                                                update.createdAt,
-                                                            ).toLocaleString()}
+                                                            {update.stage}
                                                         </span>
                                                         <Badge
                                                             variant="outline"
                                                             className={
                                                                 update.status ===
-                                                                "sent"
+                                                                    "sent" ||
+                                                                update.status ===
+                                                                    "updated"
                                                                     ? "border-green-300 text-green-700"
                                                                     : update.status ===
                                                                         "failed"
@@ -1864,18 +1973,20 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                                       : "border-amber-300 text-amber-700"
                                                             }
                                                         >
-                                                            {update.status.replace(
-                                                                /_/g,
-                                                                " ",
-                                                            )}
+                                                            {update.status ===
+                                                            "updated"
+                                                                ? "Stage moved"
+                                                                : update.status.replace(
+                                                                      /_/g,
+                                                                      " ",
+                                                                  )}
                                                         </Badge>
                                                     </div>
                                                     <p className="text-xs text-muted-foreground">
-                                                        Attempts:{" "}
-                                                        {update.attempts}
-                                                        {update.sentAt
-                                                            ? ` · Sent ${new Date(update.sentAt).toLocaleString()}`
-                                                            : ""}
+                                                        {update.status ===
+                                                        "updated"
+                                                            ? "Stage moved"
+                                                            : `Attempts: ${update.attempts}`}
                                                     </p>
                                                     {update.error && (
                                                         <p className="text-xs text-destructive">
@@ -1888,7 +1999,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                     </div>
                                 ) : (
                                     <p className="text-sm text-muted-foreground">
-                                        No batch email updates recorded.
+                                        No batch updates recorded.
                                     </p>
                                 )}
                             </div>
@@ -2005,39 +2116,56 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
 
             <Dialog
                 open={bulkUpdateDialogOpen}
-                onOpenChange={setBulkUpdateDialogOpen}
+                onOpenChange={(open) => {
+                    setBulkUpdateDialogOpen(open);
+                    if (!open) setBulkDragTargetStage(null);
+                }}
             >
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Bulk stage update</DialogTitle>
                         <DialogDescription>
-                            Move up to 100 selected applications and send each
-                            applicant the existing email for the selected
-                            stage. Applications that fail validation will be
-                            recorded and skipped.
+                            {bulkTargetStage === "Potential Hire"
+                                ? "Move up to 100 selected applications to Potential Hire. Applicants will not be emailed. Applications that fail validation will be recorded and skipped."
+                                : "Move up to 100 selected applications and send each applicant the existing email for the selected stage. Applications that fail validation will be recorded and skipped."}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="flex flex-col gap-4">
                         <div className="flex flex-col gap-2">
-                            <Label htmlFor="bulk-update-stage">
+                            <Label
+                                htmlFor={
+                                    bulkDragTargetStage
+                                        ? undefined
+                                        : "bulk-update-stage"
+                                }
+                            >
                                 New application stage
                             </Label>
-                            <Select
-                                value={bulkTargetStage}
-                                onValueChange={setBulkTargetStage}
-                            >
-                                <SelectTrigger id="bulk-update-stage">
-                                    <SelectValue placeholder="Choose a stage" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="Interview">
-                                        Interview
-                                    </SelectItem>
-                                    <SelectItem value="Rejected">
-                                        Rejected
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
+                            {bulkDragTargetStage ? (
+                                <p className="rounded-md border px-3 py-2 text-sm">
+                                    {bulkDragTargetStage}
+                                </p>
+                            ) : (
+                                <Select
+                                    value={bulkTargetStage}
+                                    onValueChange={setBulkTargetStage}
+                                >
+                                    <SelectTrigger id="bulk-update-stage">
+                                        <SelectValue placeholder="Choose a stage" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Interview">
+                                            Interview
+                                        </SelectItem>
+                                        <SelectItem value="Rejected">
+                                            Rejected
+                                        </SelectItem>
+                                        <SelectItem value="Potential Hire">
+                                            Potential Hire
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            )}
                         </div>
                         {bulkTargetStage === "Interview" && (
                             <>
@@ -2129,7 +2257,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                         <DialogTitle>Bulk update progress</DialogTitle>
                         <DialogDescription>
                             {activeBulkUpdate
-                                ? `${activeBulkUpdate.targetStage} · ${activeBulkUpdate.status} · started ${new Date(activeBulkUpdate.createdAt).toLocaleString()}`
+                                ? `${activeBulkUpdate.targetStage} · ${activeBulkUpdate.status}`
                                 : bulkUpdateLoadError
                                   ? `Could not load batch status: ${bulkUpdateLoadError}`
                                   : "Loading saved batch results..."}
@@ -2138,15 +2266,29 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                     {activeBulkUpdate ? (
                         <>
                             <div className="flex flex-wrap gap-3 text-sm">
-                                <span>
-                                    Sent:{" "}
-                                    {
-                                        activeBulkUpdate.recipients.filter(
-                                            (recipient) =>
-                                                recipient.status === "sent",
-                                        ).length
-                                    }
-                                </span>
+                                {activeBulkUpdate.targetStage ===
+                                "Potential Hire" ? (
+                                    <span>
+                                        Moved:{" "}
+                                        {
+                                            activeBulkUpdate.recipients.filter(
+                                                (recipient) =>
+                                                    recipient.status ===
+                                                    "updated",
+                                            ).length
+                                        }
+                                    </span>
+                                ) : (
+                                    <span>
+                                        Sent:{" "}
+                                        {
+                                            activeBulkUpdate.recipients.filter(
+                                                (recipient) =>
+                                                    recipient.status === "sent",
+                                            ).length
+                                        }
+                                    </span>
+                                )}
                                 <span>
                                     Pending:{" "}
                                     {
@@ -2198,10 +2340,13 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                     )}
                                                 </div>
                                                 <Badge variant="outline">
-                                                    {recipient.status.replace(
-                                                        /_/g,
-                                                        " ",
-                                                    )}
+                                                    {recipient.status ===
+                                                    "updated"
+                                                        ? "Stage moved"
+                                                        : recipient.status.replace(
+                                                              /_/g,
+                                                              " ",
+                                                          )}
                                                 </Badge>
                                             </div>
                                             {recipient.error && (
@@ -2211,9 +2356,6 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                             )}
                                             <p className="mt-1 text-xs text-muted-foreground">
                                                 Attempts: {recipient.attempts}
-                                                {recipient.sentAt
-                                                    ? ` · Sent ${new Date(recipient.sentAt).toLocaleString()}`
-                                                    : ""}
                                             </p>
                                         </div>
                                     ),
@@ -2237,7 +2379,12 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                 ].includes(
                                                     recipient.failurePhase ??
                                                         "",
-                                                ),
+                                                ) ||
+                                                (recipient.targetStage ===
+                                                    "Potential Hire" &&
+                                                    recipient.failurePhase ===
+                                                        "stage" &&
+                                                    !!recipient.stageChangedAt),
                                         )
                                     }
                                 >
@@ -2436,7 +2583,7 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                     <DialogHeader>
                         <DialogTitle>Move to Potential Hire?</DialogTitle>
                         <DialogDescription>
-                            We'll send{" "}
+                            Move{" "}
                             {
                                 applications
                                     .find(
@@ -2446,8 +2593,8 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                     )
                                     ?.name.split(" ")[0]
                             }{" "}
-                            an email to inform they've passed the interview and
-                            are on hold considering space availability.
+                            to Potential Hire. This internal stage does not
+                            send an applicant email.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

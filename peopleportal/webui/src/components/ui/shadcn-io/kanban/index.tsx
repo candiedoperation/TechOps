@@ -93,6 +93,7 @@ export type KanbanCardProps<T extends KanbanItemProps = KanbanItemProps> = T &
     React.HTMLAttributes<HTMLDivElement> & {
         children?: ReactNode;
         className?: string;
+        disabled?: boolean;
     };
 
 export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
@@ -100,6 +101,7 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
     name,
     children,
     className,
+    disabled,
     ...props
 }: KanbanCardProps<T>) => {
     const {
@@ -111,6 +113,7 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
         isDragging,
     } = useSortable({
         id,
+        disabled,
     });
     const { activeCardId } = useContext(KanbanContext) as KanbanContextProps;
 
@@ -125,7 +128,10 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
                 <Card
                     {...props}
                     className={cn(
-                        "gap-4 rounded-md shadow-sm relative cursor-grab active:cursor-grabbing",
+                        "gap-4 rounded-md shadow-sm relative",
+                        disabled
+                            ? "cursor-not-allowed"
+                            : "cursor-grab active:cursor-grabbing",
                         isDragging && "opacity-30",
                         className,
                     )}

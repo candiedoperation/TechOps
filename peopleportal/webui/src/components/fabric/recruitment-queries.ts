@@ -16,6 +16,7 @@ export interface RecruitmentApplication {
     rolePreferences: { role: string; subteamPk: string }[];
     appliedAt: string;
     stars: number;
+    stageUpdatePending?: boolean;
     latestEmailUpdate?: {
         stage: string;
         status: string;

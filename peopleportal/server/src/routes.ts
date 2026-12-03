@@ -1081,7 +1081,12 @@ const models: TsoaRoute.Models = {
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "BulkApplicationRecipientStatus": {
         "dataType": "refEnum",
-        "enums": ["pending","processing","sent","failed","validation_failed"],
+        "enums": ["pending","processing","sent","updated","failed","validation_failed"],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ApplicationEmailStatus": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["sent"]},{"dataType":"enum","enums":["failed"]}],"validators":{}},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ATSKanbanApplicationCard": {
@@ -1094,7 +1099,8 @@ const models: TsoaRoute.Models = {
             "appliedAt": {"dataType":"datetime","required":true},
             "stage": {"ref":"ApplicationStage","required":true},
             "stars": {"dataType":"double","required":true,"validators":{"minimum":{"errorMsg":"Minimum Stars is 0","value":0},"maximum":{"errorMsg":"Maximum Stars is 5","value":5}}},
-            "latestEmailUpdate": {"dataType":"nestedObjectLiteral","nestedProperties":{"updatedAt":{"dataType":"datetime","required":true},"status":{"ref":"BulkApplicationRecipientStatus","required":true},"stage":{"ref":"ApplicationStage","required":true}}},
+            "stageUpdatePending": {"dataType":"boolean"},
+            "latestEmailUpdate": {"dataType":"nestedObjectLiteral","nestedProperties":{"updatedAt":{"dataType":"datetime","required":true},"status":{"dataType":"union","subSchemas":[{"ref":"BulkApplicationRecipientStatus"},{"ref":"ApplicationEmailStatus"}],"required":true},"stage":{"ref":"ApplicationStage","required":true}}},
         },
         "additionalProperties": false,
     },
@@ -1109,7 +1115,8 @@ const models: TsoaRoute.Models = {
             "appliedAt": {"dataType":"datetime","required":true},
             "stage": {"ref":"ApplicationStage","required":true},
             "stars": {"dataType":"double","required":true,"validators":{"minimum":{"errorMsg":"Minimum Stars is 0","value":0},"maximum":{"errorMsg":"Maximum Stars is 5","value":5}}},
-            "latestEmailUpdate": {"dataType":"nestedObjectLiteral","nestedProperties":{"updatedAt":{"dataType":"datetime","required":true},"status":{"ref":"BulkApplicationRecipientStatus","required":true},"stage":{"ref":"ApplicationStage","required":true}}},
+            "stageUpdatePending": {"dataType":"boolean"},
+            "latestEmailUpdate": {"dataType":"nestedObjectLiteral","nestedProperties":{"updatedAt":{"dataType":"datetime","required":true},"status":{"dataType":"union","subSchemas":[{"ref":"BulkApplicationRecipientStatus"},{"ref":"ApplicationEmailStatus"}],"required":true},"stage":{"ref":"ApplicationStage","required":true}}},
             "email": {"dataType":"string","required":true},
             "profile": {"ref":"Record_string.string_","required":true},
             "responses": {"ref":"Record_string.string_","required":true},

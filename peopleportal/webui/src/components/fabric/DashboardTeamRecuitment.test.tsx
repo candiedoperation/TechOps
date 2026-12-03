@@ -7,7 +7,7 @@ import {
     waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
+import { StrictMode, type ComponentProps } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardTeamRecruitment } from "./DashboardTeamRecuitment";
@@ -16,6 +16,34 @@ import {
     type RecruitmentApplication,
     type RecruitmentDetails,
 } from "./recruitment-queries";
+
+vi.mock("@/components/ui/shadcn-io/kanban", async (importOriginal) => {
+    const actual =
+        await importOriginal<
+            typeof import("@/components/ui/shadcn-io/kanban")
+        >();
+    return {
+        ...actual,
+        KanbanProvider: (
+            props: ComponentProps<typeof actual.KanbanProvider>,
+        ) => (
+            <>
+                <actual.KanbanProvider {...props} />
+                <button
+                    type="button"
+                    onClick={() =>
+                        props.onDragEnd?.({
+                            active: { id: "a" },
+                            over: { id: "Interview" },
+                        } as never)
+                    }
+                >
+                    Simulate selected group drag
+                </button>
+            </>
+        ),
+    };
+});
 
 const basePath = "/org/teams/team-a/recruitment";
 const apiPath = "/api/ats/applications/team-a";
@@ -41,6 +69,7 @@ function deferred<T>() {
 
 let applications: RecruitmentApplication[];
 let details: Map<string, RecruitmentDetails>;
+let queuedStage: string;
 let requests: {
     path: string;
     signal: AbortSignal | null | undefined;
@@ -66,6 +95,7 @@ beforeEach(() => {
         ]),
     );
     requests = [];
+    queuedStage = "Rejected";
     responses = new Map();
     // Fake HTTP is the boundary; the router, query client, dialogs are real.
     vi.stubGlobal(
@@ -104,6 +134,7 @@ beforeEach(() => {
                 );
             if (path === `${apiPath}/bulk-updates`) {
                 if (init?.method === "POST") {
+                    queuedStage = JSON.parse(String(init.body)).stage;
                     return Response.json(
                         {
                             jobId: "job-1",
@@ -119,15 +150,18 @@ beforeEach(() => {
             if (path === `${apiPath}/bulk-updates/job-1`) {
                 return Response.json({
                     jobId: "job-1",
-                    targetStage: "Rejected",
+                    targetStage: queuedStage,
                     status: "queued",
                     createdAt: "2026-09-01T12:00:00.000Z",
                     recipients: [
                         {
                             applicationId: "a",
                             applicantName: "Applicant A",
-                            targetStage: "Rejected",
-                            status: "pending",
+                            targetStage: queuedStage,
+                            status:
+                                queuedStage === "Potential Hire"
+                                    ? "updated"
+                                    : "pending",
                             attempts: 0,
                             createdAt: "2026-09-01T12:00:00.000Z",
                         },
@@ -316,10 +350,11 @@ describe("recruitment review", () => {
         await userEvent.click(
             screen.getByRole("button", { name: "Update selected (1)" }),
         );
-        screen
-            .getByRole("combobox", { name: "New application stage" })
-            .focus();
-        await userEvent.keyboard("{ENTER}{ARROWDOWN}{ARROWDOWN}{ENTER}");
+        const stageSelect = screen.getByRole("combobox", {
+            name: "New application stage",
+        });
+        stageSelect.focus();
+        await userEvent.keyboard("{ENTER}{ARROWDOWN}{ENTER}");
         await userEvent.click(
             screen.getByRole("button", {
                 name: "Queue update for 1 applicants",
@@ -344,7 +379,102 @@ describe("recruitment review", () => {
         });
     });
 
-    it("shows each applicant's latest email status and update history", async () => {
+    it("queues Potential Hire as a stage-only batch", async () => {
+        openBoard();
+        await userEvent.click(
+            await screen.findByRole("checkbox", {
+                name: "Select Applicant A",
+            }),
+        );
+        await userEvent.click(
+            screen.getByRole("button", { name: "Update selected (1)" }),
+        );
+        const stageSelect = screen.getByRole("combobox", {
+            name: "New application stage",
+        });
+        stageSelect.focus();
+        await userEvent.keyboard("{ENTER}{ARROWDOWN}{ARROWDOWN}{ENTER}");
+        expect(
+            screen.getByText(/Applicants will not be emailed/),
+        ).toBeInTheDocument();
+        await userEvent.click(
+            screen.getByRole("button", {
+                name: "Queue update for 1 applicants",
+            }),
+        );
+
+        const progressDialog = await screen.findByRole("dialog", {
+            name: "Bulk update progress",
+        });
+        expect(progressDialog).toHaveTextContent("Moved: 1");
+        expect(progressDialog).not.toHaveTextContent("updated (no email)");
+
+        const submittedRequest = requests.find(
+            (request) =>
+                request.path === `${apiPath}/bulk-updates` &&
+                request.method === "POST",
+        );
+        expect(JSON.parse(String(submittedRequest?.body))).toEqual({
+            applicationIds: ["a"],
+            stage: "Potential Hire",
+        });
+    });
+
+    it("uses a selected-card drag to confirm and queue the whole selection", async () => {
+        openBoard();
+        await userEvent.click(
+            await screen.findByRole("checkbox", {
+                name: "Select Applicant A",
+            }),
+        );
+        await userEvent.click(
+            screen.getByRole("checkbox", { name: "Select Applicant B" }),
+        );
+
+        await userEvent.click(
+            screen.getByRole("button", {
+                name: "Simulate selected group drag",
+            }),
+        );
+
+        expect(
+            await screen.findByText("Interview scheduling link"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("Drag a selected card to a status to queue the group (Hired excluded)."),
+        ).toBeInTheDocument();
+
+        await userEvent.type(
+            screen.getByPlaceholderText("https://..."),
+            "https://example.invalid/interview",
+        );
+        await userEvent.type(
+            screen.getByPlaceholderText(
+                "50-500 characters",
+            ),
+            "Please prepare to discuss your recent work and interests.",
+        );
+        await userEvent.click(
+            screen.getByRole("button", {
+                name: "Queue update for 2 applicants",
+            }),
+        );
+
+        const submittedRequest = requests.find(
+            (request) =>
+                request.path === `${apiPath}/bulk-updates` &&
+                request.method === "POST",
+        );
+        expect(JSON.parse(String(submittedRequest?.body))).toEqual({
+            applicationIds: ["a", "b"],
+            stage: "Interview",
+            interviewLink: "https://example.invalid/interview",
+            interviewGuidelines:
+                "Please prepare to discuss your recent work and interests.",
+        });
+    });
+
+    it("shows a sent-email indicator and batch email history without timestamps", async () => {
         applications[0].latestEmailUpdate = {
             stage: "Rejected",
             status: "sent",
@@ -362,10 +492,60 @@ describe("recruitment review", () => {
         ];
 
         openBoard();
-        await screen.findByText("sent Rejected");
+        expect(
+            await screen.findByRole("img", {
+                name: "Email sent for Rejected",
+            }),
+        ).toBeInTheDocument();
         await openA();
 
-        expect(screen.getByText("Applicant email updates")).toBeInTheDocument();
-        expect(screen.getByText(/Attempts: 1 · Sent/)).toBeInTheDocument();
+        expect(screen.getByText("Batch email history")).toBeInTheDocument();
+        expect(screen.getByText("Attempts: 1")).toBeInTheDocument();
+        expect(screen.queryByText(/Sent 2026/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/updated \(no email\)/)).not.toBeInTheDocument();
     });
+
+    it("shows a failed-email indicator for a single-card stage update", async () => {
+        applications[0].latestEmailUpdate = {
+            stage: "Hired",
+            status: "failed",
+            updatedAt: "2026-09-01T12:00:00.000Z",
+        };
+
+        openBoard();
+
+        expect(
+            await screen.findByRole("img", {
+                name: "Email not sent for Hired",
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it("disables selecting a card while its confirmed stage update is pending", async () => {
+        applications[0].stageUpdatePending = true;
+
+        openBoard();
+
+        expect(
+            await screen.findByRole("checkbox", {
+                name: "Select Applicant A",
+            }),
+        ).toBeDisabled();
+        expect(screen.queryByText("Update pending")).not.toBeInTheDocument();
+    });
+
+    it.each(["Rejected", "Hired"])(
+        "prevents dragging terminal %s applications",
+        async (terminalStage) => {
+            applications[0].stage = terminalStage;
+
+            openBoard();
+
+            expect(
+                await screen.findByRole("button", {
+                    name: /Applicant A/,
+                }),
+            ).toHaveAttribute("aria-disabled", "true");
+        },
+    );
 });
