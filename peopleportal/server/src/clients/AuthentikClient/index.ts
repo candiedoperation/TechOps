@@ -1374,6 +1374,75 @@ export class AuthentikClient {
         }
     };
 
+    /**
+     * Looks up an onboarded People Portal user by exact username. Unlike
+     * getUserInfoFromEmail, a missing user surfaces as USER_NOT_FOUND rather
+     * than a generic failure, so a caller can answer "not found" without
+     * mistaking an Authentik outage for an absent user.
+     *
+     * @param username Exact People Portal username
+     * @returns User Information
+     */
+    public getUserInfoFromUsername = async (
+        username: string,
+    ): Promise<UserInformationBrief> => {
+        const ONBOARDED_USER_PATH = "peopleportal.atheesh.org/onboardeduser";
+        var RequestConfig: any = {
+            ...this.AxiosBaseConfig,
+            method: "get",
+            url: `/api/v3/core/users/`,
+            params: {
+                username,
+                path: ONBOARDED_USER_PATH,
+                type: "internal",
+            },
+        };
+
+        let users: any[];
+        try {
+            const res = await axios.request(RequestConfig);
+            users = res.data.results;
+        } catch (e) {
+            log.error(
+                AuthentikClient.TAG,
+                "Get User by Username Request Failed with Error: ",
+                e,
+            );
+            throw new AuthentikClientError(
+                AuthentikClientErrorType.USERINFO_REQUEST_FAILED,
+            );
+        }
+
+        /* Filter for Exact Match; never trust the API filters alone */
+        const exactMatches = users.filter(
+            (u: any) =>
+                u.username === username && u.path === ONBOARDED_USER_PATH,
+        );
+
+        if (exactMatches.length < 1)
+            throw new AuthentikClientError(
+                AuthentikClientErrorType.USER_NOT_FOUND,
+            );
+
+        if (exactMatches.length > 1)
+            throw new AuthentikClientError(
+                AuthentikClientErrorType.MULTIPLE_RESULTS_RETURNED,
+            );
+
+        const user = exactMatches[0];
+        return {
+            pk: user.pk,
+            username: user.username,
+            name: user.name,
+            email: user.email,
+            memberSince: user.date_joined,
+            active: user.is_active,
+            attributes: user.attributes,
+            is_superuser: user.is_superuser,
+            avatar: user.avatar,
+        };
+    };
+
     public createNewUser = async (
         request: CreateUserRequest,
     ): Promise<boolean> => {

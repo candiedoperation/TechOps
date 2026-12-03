@@ -75,6 +75,56 @@ export interface UserAttributeDefinition {
         [key: string]: string;
     };
     avatar?: string;
+    /* Absent means the member never opted in, so the portfolio is private */
+    portfolio?: PortfolioSettings;
+    /* Roles the member held in teams they have since left (#150) */
+    roleHistory?: RoleHistoryEntry[];
+    /* Recognition granted by team leads or admins (#150) */
+    awards?: MemberAward[];
+}
+
+/* Member portfolio (#150). Stored on the user so it needs no new collection. */
+export interface PortfolioSettings {
+    isPublic: boolean;
+    /* Role ids left off the public page: a current membership's group pk
+       (the key of `roles`) or a role history entry id */
+    hiddenRoleIds: string[];
+    /* Award ids left off the public page */
+    hiddenAwardIds: string[];
+    /* Member-written, shown apart from the verified record. Plain text. */
+    headline?: string;
+    githubUrl?: string;
+    linkedinUrl?: string;
+}
+
+/**
+ * A role kept after the member left the team. Copied from the team at the
+ * moment of removal, so it survives the team being renamed or deleted.
+ */
+export interface RoleHistoryEntry {
+    id: string;
+    teamPk: string;
+    teamName: string;
+    subteamName?: string;
+    roleTitle: string;
+    teamType: TeamType;
+    seasonType: SeasonType | ServiceSeasonType;
+    seasonYear: number;
+    /* ISO date the membership ended: the end marker */
+    endedAt: string;
+}
+
+/* Granted and revoked only by leads or admins; members can only hide one */
+export interface MemberAward {
+    id: string;
+    title: string;
+    reason?: string;
+    /* YYYY-MM-DD */
+    awardedOn: string;
+    /* Root team the award was granted through, which may revoke it */
+    teamPk: string;
+    grantedByPk: number;
+    grantedAt: string;
 }
 
 export interface AuthentikFilterCursor {
