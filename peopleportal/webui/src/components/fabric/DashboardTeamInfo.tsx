@@ -74,6 +74,7 @@ import type { GetUserListResponse } from "./DashboardPeopleList";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { ProgressUpdateDialog } from "../fragments/ProgressUpdateDialog";
+import { MemberAwardsDialog } from "./MemberAwardsDialog";
 import {
     SidebarGroup,
     SidebarGroupContent,
@@ -152,6 +153,9 @@ export const DashboardTeamInfo = () => {
         teamPk: string;
         teamName: string;
     } | null>(null);
+
+    const [awardsMember, setAwardsMember] =
+        React.useState<UserInformationBrief | null>(null);
 
     const [syncDialogOpen, setSyncDialogOpen] = React.useState(false);
     const [syncDialogTitle, setSyncDialogTitle] = React.useState("");
@@ -464,6 +468,15 @@ export const DashboardTeamInfo = () => {
                 isLoading={isRemovingMember}
             />
 
+            <MemberAwardsDialog
+                open={awardsMember !== null}
+                onOpenChange={(open) => {
+                    if (!open) setAwardsMember(null);
+                }}
+                teamPk={teamInfo?.pk}
+                member={awardsMember ?? undefined}
+            />
+
             <AddTeamMembersDialog
                 open={addMembersOpen}
                 openChanged={setAddMembersOpen}
@@ -625,6 +638,7 @@ export const DashboardTeamInfo = () => {
                         <UserInformationTable
                             users={teamInfo?.users ?? []}
                             teamPk={teamInfo?.pk}
+                            onAwards={setAwardsMember}
                             onRemove={(user) =>
                                 handleRemoveMember(
                                     user,
@@ -642,6 +656,7 @@ export const DashboardTeamInfo = () => {
                                 <UserInformationTable
                                     users={subteam.users ?? []}
                                     teamPk={subteam.pk}
+                                    onAwards={setAwardsMember}
                                     onRemove={(user) =>
                                         handleRemoveMember(
                                             user,

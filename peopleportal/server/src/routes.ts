@@ -4,11 +4,13 @@
 import type { TsoaRoute } from '@tsoa/runtime';
 import {  fetchMiddlewares, ExpressTemplateService } from '@tsoa/runtime';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-import { PlatformController } from './controllers/PlatformController';
+import { OrgController } from './controllers/OrgController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 import { BindleController } from './controllers/BindleController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-import { OrgController } from './controllers/OrgController';
+import { PortfolioController } from './controllers/PortfolioController';
+// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+import { PlatformController } from './controllers/PlatformController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 import { MeetingsController } from './controllers/MeetingsController';
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -29,31 +31,6 @@ const expressAuthenticationRecasted = expressAuthentication as (req: ExRequest, 
 // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
 
 const models: TsoaRoute.Models = {
-    "PlatformLicenseResponse": {
-        "dataType": "refObject",
-        "properties": {
-            "licenseText": {"dataType":"string","required":true},
-            "dependencies": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"version":{"dataType":"string","required":true},"name":{"dataType":"string","required":true}}},"required":true},
-        },
-        "additionalProperties": false,
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "BindlePermission": {
-        "dataType": "refObject",
-        "properties": {
-            "friendlyName": {"dataType":"string","required":true},
-            "description": {"dataType":"string","required":true},
-        },
-        "additionalProperties": false,
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "BindlePermissionMap": {
-        "dataType": "refObject",
-        "properties": {
-        },
-        "additionalProperties": {"ref":"BindlePermission"},
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "PaginationDefinition": {
         "dataType": "refObject",
         "properties": {
@@ -64,6 +41,64 @@ const models: TsoaRoute.Models = {
             "total_pages": {"dataType":"double","required":true},
             "start_index": {"dataType":"double","required":true},
             "end_index": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioSettings": {
+        "dataType": "refObject",
+        "properties": {
+            "isPublic": {"dataType":"boolean","required":true},
+            "hiddenRoleIds": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "hiddenAwardIds": {"dataType":"array","array":{"dataType":"string"},"required":true},
+            "headline": {"dataType":"string"},
+            "githubUrl": {"dataType":"string"},
+            "linkedinUrl": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "TeamType": {
+        "dataType": "refEnum",
+        "enums": ["PROJECT","CORPORATE","BOOTCAMP","SERVICE"],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SeasonType": {
+        "dataType": "refEnum",
+        "enums": ["FALL","SPRING"],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ServiceSeasonType": {
+        "dataType": "refEnum",
+        "enums": ["ROLLING"],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "RoleHistoryEntry": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "teamPk": {"dataType":"string","required":true},
+            "teamName": {"dataType":"string","required":true},
+            "subteamName": {"dataType":"string"},
+            "roleTitle": {"dataType":"string","required":true},
+            "teamType": {"ref":"TeamType","required":true},
+            "seasonType": {"dataType":"union","subSchemas":[{"ref":"SeasonType"},{"ref":"ServiceSeasonType"}],"required":true},
+            "seasonYear": {"dataType":"double","required":true},
+            "endedAt": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MemberAward": {
+        "dataType": "refObject",
+        "properties": {
+            "id": {"dataType":"string","required":true},
+            "title": {"dataType":"string","required":true},
+            "reason": {"dataType":"string"},
+            "awardedOn": {"dataType":"string","required":true},
+            "teamPk": {"dataType":"string","required":true},
+            "grantedByPk": {"dataType":"double","required":true},
+            "grantedAt": {"dataType":"string","required":true},
         },
         "additionalProperties": false,
     },
@@ -79,6 +114,9 @@ const models: TsoaRoute.Models = {
             "linkedinUrl": {"dataType":"string"},
             "roles": {"dataType":"nestedObjectLiteral","nestedProperties":{},"additionalProperties":{"dataType":"string"},"required":true},
             "avatar": {"dataType":"string"},
+            "portfolio": {"ref":"PortfolioSettings"},
+            "roleHistory": {"dataType":"array","array":{"dataType":"refObject","ref":"RoleHistoryEntry"}},
+            "awards": {"dataType":"array","array":{"dataType":"refObject","ref":"MemberAward"}},
         },
         "additionalProperties": false,
     },
@@ -131,21 +169,6 @@ const models: TsoaRoute.Models = {
             "avatar": {"dataType":"string","required":true},
         },
         "additionalProperties": false,
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "TeamType": {
-        "dataType": "refEnum",
-        "enums": ["PROJECT","CORPORATE","BOOTCAMP","SERVICE"],
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "SeasonType": {
-        "dataType": "refEnum",
-        "enums": ["FALL","SPRING"],
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    "ServiceSeasonType": {
-        "dataType": "refEnum",
-        "enums": ["ROLLING"],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "EnabledRootSettings": {
@@ -512,6 +535,165 @@ const models: TsoaRoute.Models = {
             "description": {"dataType":"string","validators":{"minLength":{"value":1}}},
             "teamStartDate": {"dataType":"string"},
             "teamEndDate": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BindlePermission": {
+        "dataType": "refObject",
+        "properties": {
+            "friendlyName": {"dataType":"string","required":true},
+            "description": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BindlePermissionMap": {
+        "dataType": "refObject",
+        "properties": {
+        },
+        "additionalProperties": {"ref":"BindlePermission"},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioRole": {
+        "dataType": "refObject",
+        "properties": {
+            "teamName": {"dataType":"string","required":true},
+            "subteamName": {"dataType":"string"},
+            "roleTitle": {"dataType":"string","required":true},
+            "teamType": {"ref":"TeamType","required":true},
+            "seasonType": {"dataType":"union","subSchemas":[{"ref":"SeasonType"},{"ref":"ServiceSeasonType"}],"required":true},
+            "seasonYear": {"dataType":"double","required":true},
+            "current": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioAward": {
+        "dataType": "refObject",
+        "properties": {
+            "title": {"dataType":"string","required":true},
+            "reason": {"dataType":"string"},
+            "awardedOn": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioProject": {
+        "dataType": "refObject",
+        "properties": {
+            "name": {"dataType":"string","required":true},
+            "firstSeasonType": {"dataType":"union","subSchemas":[{"ref":"SeasonType"},{"ref":"ServiceSeasonType"}],"required":true},
+            "firstSeasonYear": {"dataType":"double","required":true},
+            "lastSeasonType": {"dataType":"union","subSchemas":[{"ref":"SeasonType"},{"ref":"ServiceSeasonType"}],"required":true},
+            "lastSeasonYear": {"dataType":"double","required":true},
+            "roles": {"dataType":"array","array":{"dataType":"string"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioAbout": {
+        "dataType": "refObject",
+        "properties": {
+            "headline": {"dataType":"string"},
+            "githubUrl": {"dataType":"string"},
+            "linkedinUrl": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PublicPortfolioResponse": {
+        "dataType": "refObject",
+        "properties": {
+            "username": {"dataType":"string","required":true},
+            "name": {"dataType":"string","required":true},
+            "avatar": {"dataType":"string","required":true},
+            "isAlumni": {"dataType":"boolean","required":true},
+            "syncedAt": {"dataType":"string","required":true},
+            "roles": {"dataType":"array","array":{"dataType":"refObject","ref":"PortfolioRole"},"required":true},
+            "awards": {"dataType":"array","array":{"dataType":"refObject","ref":"PortfolioAward"},"required":true},
+            "projects": {"dataType":"array","array":{"dataType":"refObject","ref":"PortfolioProject"},"required":true},
+            "about": {"ref":"PortfolioAbout"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioSettingsRole": {
+        "dataType": "refObject",
+        "properties": {
+            "teamName": {"dataType":"string","required":true},
+            "subteamName": {"dataType":"string"},
+            "roleTitle": {"dataType":"string","required":true},
+            "teamType": {"ref":"TeamType","required":true},
+            "seasonType": {"dataType":"union","subSchemas":[{"ref":"SeasonType"},{"ref":"ServiceSeasonType"}],"required":true},
+            "seasonYear": {"dataType":"double","required":true},
+            "current": {"dataType":"boolean","required":true},
+            "id": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioSettingsAward": {
+        "dataType": "refObject",
+        "properties": {
+            "title": {"dataType":"string","required":true},
+            "reason": {"dataType":"string"},
+            "awardedOn": {"dataType":"string","required":true},
+            "id": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PortfolioSettingsResponse": {
+        "dataType": "refObject",
+        "properties": {
+            "settings": {"ref":"PortfolioSettings","required":true},
+            "roles": {"dataType":"array","array":{"dataType":"refObject","ref":"PortfolioSettingsRole"},"required":true},
+            "awards": {"dataType":"array","array":{"dataType":"refObject","ref":"PortfolioSettingsAward"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "UpdatePortfolioSettingsRequest": {
+        "dataType": "refObject",
+        "properties": {
+            "isPublic": {"dataType":"boolean"},
+            "hiddenRoleIds": {"dataType":"array","array":{"dataType":"string"}},
+            "hiddenAwardIds": {"dataType":"array","array":{"dataType":"string"}},
+            "headline": {"dataType":"string"},
+            "githubUrl": {"dataType":"string"},
+            "linkedinUrl": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ManagedAward": {
+        "dataType": "refObject",
+        "properties": {
+            "title": {"dataType":"string","required":true},
+            "reason": {"dataType":"string"},
+            "awardedOn": {"dataType":"string","required":true},
+            "id": {"dataType":"string","required":true},
+            "revocable": {"dataType":"boolean","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "GrantAwardRequest": {
+        "dataType": "refObject",
+        "properties": {
+            "title": {"dataType":"string","required":true},
+            "reason": {"dataType":"string"},
+            "awardedOn": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "PlatformLicenseResponse": {
+        "dataType": "refObject",
+        "properties": {
+            "licenseText": {"dataType":"string","required":true},
+            "dependencies": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"version":{"dataType":"string","required":true},"name":{"dataType":"string","required":true}}},"required":true},
         },
         "additionalProperties": false,
     },
@@ -1171,65 +1353,6 @@ export function RegisterRoutes(app: Router) {
 
 
     
-        const argsPlatformController_getPlatformLicense: Record<string, TsoaRoute.ParameterSchema> = {
-        };
-        app.get('/api/platform/license',
-            authenticateMiddleware([{"oidc":[]}]),
-            ...(fetchMiddlewares<RequestHandler>(PlatformController)),
-            ...(fetchMiddlewares<RequestHandler>(PlatformController.prototype.getPlatformLicense)),
-
-            async function PlatformController_getPlatformLicense(request: ExRequest, response: ExResponse, next: any) {
-
-            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-
-            let validatedArgs: any[] = [];
-            try {
-                validatedArgs = templateService.getValidatedArgs({ args: argsPlatformController_getPlatformLicense, request, response });
-
-                const controller = new PlatformController();
-
-              await templateService.apiHandler({
-                methodName: 'getPlatformLicense',
-                controller,
-                response,
-                next,
-                validatedArgs,
-                successStatus: 200,
-              });
-            } catch (err) {
-                return next(err);
-            }
-        });
-        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-        const argsBindleController_getDefinitions: Record<string, TsoaRoute.ParameterSchema> = {
-        };
-        app.get('/api/bindles/definitions',
-            ...(fetchMiddlewares<RequestHandler>(BindleController)),
-            ...(fetchMiddlewares<RequestHandler>(BindleController.prototype.getDefinitions)),
-
-            async function BindleController_getDefinitions(request: ExRequest, response: ExResponse, next: any) {
-
-            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-
-            let validatedArgs: any[] = [];
-            try {
-                validatedArgs = templateService.getValidatedArgs({ args: argsBindleController_getDefinitions, request, response });
-
-                const controller = new BindleController();
-
-              await templateService.apiHandler({
-                methodName: 'getDefinitions',
-                controller,
-                response,
-                next,
-                validatedArgs,
-                successStatus: 200,
-              });
-            } catch (err) {
-                return next(err);
-            }
-        });
-        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsOrgController_getPeople: Record<string, TsoaRoute.ParameterSchema> = {
                 options: {"in":"queries","name":"options","required":true,"ref":"GetUserListOptions"},
         };
@@ -2459,6 +2582,259 @@ export function RegisterRoutes(app: Router) {
 
               await templateService.apiHandler({
                 methodName: 'archiveTeam',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsBindleController_getDefinitions: Record<string, TsoaRoute.ParameterSchema> = {
+        };
+        app.get('/api/bindles/definitions',
+            ...(fetchMiddlewares<RequestHandler>(BindleController)),
+            ...(fetchMiddlewares<RequestHandler>(BindleController.prototype.getDefinitions)),
+
+            async function BindleController_getDefinitions(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsBindleController_getDefinitions, request, response });
+
+                const controller = new BindleController();
+
+              await templateService.apiHandler({
+                methodName: 'getDefinitions',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_getPublicPortfolio: Record<string, TsoaRoute.ParameterSchema> = {
+                username: {"in":"path","name":"username","required":true,"dataType":"string"},
+        };
+        app.get('/api/portfolio/:username',
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.getPublicPortfolio)),
+
+            async function PortfolioController_getPublicPortfolio(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_getPublicPortfolio, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'getPublicPortfolio',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_getPortfolioSettings: Record<string, TsoaRoute.ParameterSchema> = {
+                req: {"in":"request","name":"req","required":true,"dataType":"object"},
+        };
+        app.get('/api/portfolio/me/settings',
+            authenticateMiddleware([{"oidc":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.getPortfolioSettings)),
+
+            async function PortfolioController_getPortfolioSettings(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_getPortfolioSettings, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'getPortfolioSettings',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_updatePortfolioSettings: Record<string, TsoaRoute.ParameterSchema> = {
+                req: {"in":"request","name":"req","required":true,"dataType":"object"},
+                body: {"in":"body","name":"body","required":true,"ref":"UpdatePortfolioSettingsRequest"},
+        };
+        app.patch('/api/portfolio/me/settings',
+            authenticateMiddleware([{"oidc":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.updatePortfolioSettings)),
+
+            async function PortfolioController_updatePortfolioSettings(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_updatePortfolioSettings, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'updatePortfolioSettings',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_getMemberAwards: Record<string, TsoaRoute.ParameterSchema> = {
+                req: {"in":"request","name":"req","required":true,"dataType":"object"},
+                teamId: {"in":"path","name":"teamId","required":true,"dataType":"string"},
+                userPk: {"in":"path","name":"userPk","required":true,"dataType":"double"},
+        };
+        app.get('/api/portfolio/teams/:teamId/members/:userPk/awards',
+            authenticateMiddleware([{"bindles":["corp:membermgmt"]}]),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.getMemberAwards)),
+
+            async function PortfolioController_getMemberAwards(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_getMemberAwards, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'getMemberAwards',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_grantMemberAward: Record<string, TsoaRoute.ParameterSchema> = {
+                req: {"in":"request","name":"req","required":true,"dataType":"object"},
+                teamId: {"in":"path","name":"teamId","required":true,"dataType":"string"},
+                userPk: {"in":"path","name":"userPk","required":true,"dataType":"double"},
+                body: {"in":"body","name":"body","required":true,"ref":"GrantAwardRequest"},
+        };
+        app.post('/api/portfolio/teams/:teamId/members/:userPk/awards',
+            authenticateMiddleware([{"bindles":["corp:membermgmt"]}]),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.grantMemberAward)),
+
+            async function PortfolioController_grantMemberAward(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_grantMemberAward, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'grantMemberAward',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 201,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPortfolioController_revokeMemberAward: Record<string, TsoaRoute.ParameterSchema> = {
+                req: {"in":"request","name":"req","required":true,"dataType":"object"},
+                teamId: {"in":"path","name":"teamId","required":true,"dataType":"string"},
+                userPk: {"in":"path","name":"userPk","required":true,"dataType":"double"},
+                awardId: {"in":"path","name":"awardId","required":true,"dataType":"string"},
+        };
+        app.delete('/api/portfolio/teams/:teamId/members/:userPk/awards/:awardId',
+            authenticateMiddleware([{"bindles":["corp:membermgmt"]}]),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController)),
+            ...(fetchMiddlewares<RequestHandler>(PortfolioController.prototype.revokeMemberAward)),
+
+            async function PortfolioController_revokeMemberAward(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPortfolioController_revokeMemberAward, request, response });
+
+                const controller = new PortfolioController();
+
+              await templateService.apiHandler({
+                methodName: 'revokeMemberAward',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsPlatformController_getPlatformLicense: Record<string, TsoaRoute.ParameterSchema> = {
+        };
+        app.get('/api/platform/license',
+            authenticateMiddleware([{"oidc":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(PlatformController)),
+            ...(fetchMiddlewares<RequestHandler>(PlatformController.prototype.getPlatformLicense)),
+
+            async function PlatformController_getPlatformLicense(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsPlatformController_getPlatformLicense, request, response });
+
+                const controller = new PlatformController();
+
+              await templateService.apiHandler({
+                methodName: 'getPlatformLicense',
                 controller,
                 response,
                 next,

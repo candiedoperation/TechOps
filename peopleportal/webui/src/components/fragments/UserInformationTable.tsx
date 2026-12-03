@@ -46,7 +46,7 @@ import {
     PaginationEllipsis,
     PaginationNext,
 } from "../ui/pagination";
-import { MailIcon, Trash2Icon, User2Icon } from "lucide-react";
+import { AwardIcon, MailIcon, Trash2Icon, User2Icon } from "lucide-react";
 
 export interface UserInformationBrief {
     pk: string;
@@ -64,6 +64,8 @@ export interface UserTableProps {
     showPagination?: boolean;
     onUserClick?: (userId: string) => void;
     onRemove?: (user: UserInformationBrief) => void;
+    /* Opens award management for a member (#150) */
+    onAwards?: (user: UserInformationBrief) => void;
     filterPlaceholder?: string;
     className?: string;
     teamPk?: string;
@@ -74,6 +76,7 @@ export const UserInformationTable: React.FC<UserTableProps> = ({
     showPagination = false,
     onUserClick,
     onRemove,
+    onAwards,
     filterPlaceholder = "Start Typing to Filter by Name",
     className = "",
     teamPk,
@@ -135,27 +138,44 @@ export const UserInformationTable: React.FC<UserTableProps> = ({
                 </div>
             ),
         },
-        ...(onRemove
+        ...(onRemove || onAwards
             ? [
                   {
                       id: "actions",
                       header: "Actions",
-                      size: 70,
+                      size: 90,
                       cell: ({
                           row,
                       }: {
                           row: { original: UserInformationBrief };
                       }) => (
-                          <button
-                              onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRemove(row.original);
-                              }}
-                              className="p-1 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-full text-muted-foreground hover:text-red-600 transition-colors"
-                              title="Remove member"
-                          >
-                              <Trash2Icon size={16} />
-                          </button>
+                          <div className="flex items-center gap-1">
+                              {onAwards && (
+                                  <button
+                                      onClick={(e) => {
+                                          e.stopPropagation();
+                                          onAwards(row.original);
+                                      }}
+                                      className="p-1 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded-full text-muted-foreground hover:text-amber-600 transition-colors"
+                                      title="Manage awards"
+                                      aria-label={`Manage awards for ${row.original.name}`}
+                                  >
+                                      <AwardIcon size={16} />
+                                  </button>
+                              )}
+                              {onRemove && (
+                                  <button
+                                      onClick={(e) => {
+                                          e.stopPropagation();
+                                          onRemove(row.original);
+                                      }}
+                                      className="p-1 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-full text-muted-foreground hover:text-red-600 transition-colors"
+                                      title="Remove member"
+                                  >
+                                      <Trash2Icon size={16} />
+                                  </button>
+                              )}
+                          </div>
                       ),
                   },
               ]

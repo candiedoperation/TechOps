@@ -104,6 +104,7 @@ import {
     describeUnknownError,
 } from "../utils/errors";
 import { ExpressRequestBindleExtension } from "../types/express";
+import { appendRoleHistory, makeRoleHistoryEntry } from "../utils/portfolio";
 import {
     validateS3FileSignature,
     FILE_SIGNATURES,
@@ -3177,15 +3178,39 @@ export class OrgController extends Controller {
             teamName = parentInfo.attributes.friendlyName ?? parentInfo.name;
         }
 
-        /* Remove the Role Attribute from Authentik if it exists */
+        /* Remove the Role Attribute from Authentik if it exists, keeping a
+           copy in the member's role history so the role stays on their
+           portfolio (#150) after they leave. Written in the same update. */
         if (
             userInfo.attributes.roles &&
             userInfo.attributes.roles[request.groupId]
         ) {
             const updatedRoles = { ...userInfo.attributes.roles };
             delete updatedRoles[request.groupId];
+
+            const historyEntry = makeRoleHistoryEntry({
+                teamPk: request.groupId,
+                rootTeamName: teamName,
+                subteamName: groupInfo.parentPk
+                    ? groupInfo.attributes.friendlyName
+                    : undefined,
+                roleTitle: userInfo.attributes.roles[request.groupId],
+                teamType: groupInfo.attributes.teamType,
+                seasonType: groupInfo.attributes.seasonType,
+                seasonYear: groupInfo.attributes.seasonYear,
+                endedAt: new Date(),
+            });
+
             await this.authentikClient.updateUserAttributes(request.userPk, {
                 roles: updatedRoles,
+                ...(historyEntry
+                    ? {
+                          roleHistory: appendRoleHistory(
+                              userInfo.attributes.roleHistory,
+                              historyEntry,
+                          ),
+                      }
+                    : {}),
             });
         }
 

@@ -22,6 +22,7 @@ import { Toaster } from "sonner";
 import { CorpDashboard } from "./pages/CorpDashboard";
 import { ThemeProvider } from "./components/fabric/ThemeProvider";
 import { ATSDashboard } from "./pages/ATSDashboard";
+import { MemberPortfolio } from "./pages/MemberPortfolio";
 
 function App() {
     return (
@@ -35,6 +36,7 @@ function App() {
                         element={<UserOnboarding />}
                     />
                     <Route path="/apply/*" element={<ATSDashboard />} />
+                    <Route path="/u/:username" element={<MemberPortfolio />} />
                 </Routes>
             </div>
         </ThemeProvider>

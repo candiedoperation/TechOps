@@ -45,6 +45,8 @@ import { logger, requestLogger } from "./utils/logger";
 import { agendaClient } from "./clients/AgendaClient";
 import { authenticateGiteaWebhook } from "./utils/gitea-webhook-auth";
 import { describeUnknownError } from "./utils/errors";
+import { portfolioPageHandler } from "./utils/portfolio-share";
+import { loadPublicPortfolio } from "./utils/portfolio-loader";
 
 assertRequiredEnvironment();
 logger.info(
@@ -144,6 +146,22 @@ app.get(["/onboard", "/onboard/*splat"], (req, res) => {
 });
 
 app.get(["/apply", "/apply/*splat"], (req, res) => {
+    res.sendFile(path.join(__dirname, "ui", "index.html"));
+});
+
+/* Member portfolios (#150) are public, so they skip the login redirect below.
+   The page itself only shows what /api/portfolio returns for opted-in members,
+   and the served HTML carries share-preview tags only for those members. */
+app.get(
+    "/u/:username",
+    portfolioPageHandler({
+        indexHtmlPath: path.join(__dirname, "ui", "index.html"),
+        baseUrl: process.env.PEOPLEPORTAL_BASE_URL,
+        load: (username) =>
+            loadPublicPortfolio(new AuthentikClient(), username),
+    }),
+);
+app.get("/u/*splat", (req, res) => {
     res.sendFile(path.join(__dirname, "ui", "index.html"));
 });
 
