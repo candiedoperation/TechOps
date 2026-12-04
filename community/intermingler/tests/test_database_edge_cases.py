@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 from postgrest.exceptions import APIError
@@ -38,20 +38,22 @@ class TestDatabaseEdgeCases:
     def test_add_user_returns_inserted_row_and_ignores_extra_columns(self, monkeypatch):
         query = install_query(
             monkeypatch,
-            Mock(return_value=response([{"slack_user_id": "U1", "slack_user_name": "ada", "points": 0, "extra": "x"}])),
+            Mock(
+                return_value=response([{"platform": "slack", "user_id": "U1", "username": "ada", "points": 0, "extra": "x"}])
+            ),
         )
-        user = User(slack_user_id="U1", slack_user_name="ada")
+        user = User(platform="slack", user_id="U1", username="ada")
 
         saved = user_repo.create_user(user)
 
-        assert saved == User(slack_user_id="U1", slack_user_name="ada", points=0)
+        assert saved == User(platform="slack", user_id="U1", username="ada", points=0)
         query.insert.assert_called_once_with(user.model_dump())
 
     def test_add_user_maps_unique_violation(self, monkeypatch):
         install_query(monkeypatch, Mock(side_effect=api_error("23505", details="Key already exists.")))
 
         with pytest.raises(UserAlreadyExistsException) as exc_info:
-            user_repo.create_user(User(slack_user_id="U1", slack_user_name="ada"))
+            user_repo.create_user(User(platform="slack", user_id="U1", username="ada"))
 
         assert exc_info.value.code == "409"
         assert exc_info.value.message == "User already exists"
@@ -61,7 +63,7 @@ class TestDatabaseEdgeCases:
         install_query(monkeypatch, Mock(return_value=response([])))
 
         with pytest.raises(UserNotFoundException) as exc_info:
-            user_repo.create_user(User(slack_user_id="U1", slack_user_name="ada"))
+            user_repo.create_user(User(platform="slack", user_id="U1", username="ada"))
 
         assert exc_info.value.code == "404"
         assert exc_info.value.message == "User not found"
@@ -70,20 +72,20 @@ class TestDatabaseEdgeCases:
     def test_get_user_returns_first_row(self, monkeypatch):
         query = install_query(
             monkeypatch,
-            Mock(return_value=response([{"slack_user_id": "U1", "slack_user_name": "ada", "points": 10}])),
+            Mock(return_value=response([{"platform": "slack", "user_id": "U1", "username": "ada", "points": 10}])),
         )
 
-        found = user_repo.get_user("U1")
+        found = user_repo.get_user("slack", "U1")
 
         assert found.points == 10
-        query.eq.assert_called_once_with("slack_user_id", "U1")
+        assert query.eq.call_args_list == [call("platform", "slack"), call("user_id", "U1")]
         query.limit.assert_called_once_with(1)
 
     def test_get_user_missing_row_is_user_not_found(self, monkeypatch):
         install_query(monkeypatch, Mock(return_value=response([])))
 
         with pytest.raises(UserNotFoundException) as exc_info:
-            user_repo.get_user("missing")
+            user_repo.get_user("slack", "missing")
 
         assert exc_info.value.code == "404"
         assert exc_info.value.message == "User not found"
@@ -93,7 +95,7 @@ class TestDatabaseEdgeCases:
         install_query(monkeypatch, Mock(side_effect=api_error("23503")))
 
         with pytest.raises(ForeignKeyViolationException) as exc_info:
-            user_repo.get_user("U9")
+            user_repo.get_user("slack", "U9")
 
         assert exc_info.value.code == "409"
         assert exc_info.value.message == "Foreign key violation"
@@ -102,23 +104,23 @@ class TestDatabaseEdgeCases:
     def test_update_user_sends_new_points(self, monkeypatch):
         query = install_query(
             monkeypatch,
-            Mock(return_value=response([{"slack_user_id": "U1", "slack_user_name": "ada", "points": 20}])),
+            Mock(return_value=response([{"platform": "slack", "user_id": "U1", "username": "ada", "points": 20}])),
         )
 
-        updated = user_repo.update_points("U1", 20)
+        updated = user_repo.update_points("slack", "U1", 20)
 
         assert updated.points == 20
         payload = query.update.call_args.args[0]
         assert payload["points"] == 20
         assert isinstance(payload["updated_at"], datetime)
-        query.eq.assert_called_once_with("slack_user_id", "U1")
+        assert query.eq.call_args_list == [call("platform", "slack"), call("user_id", "U1")]
 
     def test_update_user_maps_unknown_api_error(self, monkeypatch, caplog):
         install_query(monkeypatch, Mock(side_effect=api_error("08006", message="connection failure")))
 
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseException) as exc_info:
-                user_repo.update_points("U1", 20)
+                user_repo.update_points("slack", "U1", 20)
 
         assert type(exc_info.value) is DatabaseException
         assert exc_info.value.code == "500"
@@ -130,7 +132,7 @@ class TestDatabaseEdgeCases:
         install_query(monkeypatch, Mock(side_effect=TimeoutError("timed out")))
 
         with pytest.raises(DatabaseException) as exc_info:
-            user_repo.update_points("U1", 1)
+            user_repo.update_points("slack", "U1", 1)
 
         assert type(exc_info.value) is DatabaseException
         assert exc_info.value.code == "500"
@@ -142,29 +144,30 @@ class TestDatabaseEdgeCases:
             Mock(
                 return_value=response(
                     [
-                        {"slack_user_id": "U1", "slack_user_name": "ada", "points": 30},
-                        {"slack_user_id": "U2", "slack_user_name": "grace", "points": 0},
+                        {"platform": "slack", "user_id": "U1", "username": "ada", "points": 30},
+                        {"platform": "slack", "user_id": "U2", "username": "grace", "points": 0},
                     ]
                 )
             ),
         )
 
-        leaders = user_repo.get_top(5)
+        leaders = user_repo.get_top("slack", 5)
 
-        assert [user.slack_user_name for user in leaders] == ["ada", "grace"]
+        assert [user.username for user in leaders] == ["ada", "grace"]
+        query.eq.assert_called_once_with("platform", "slack")
         query.order.assert_called_once_with("points", desc=True)
         query.limit.assert_called_once_with(5)
 
     def test_get_top_returns_empty_list(self, monkeypatch):
         install_query(monkeypatch, Mock(return_value=response([])))
 
-        assert user_repo.get_top(5) == []
+        assert user_repo.get_top("slack", 5) == []
 
     def test_get_top_invalid_row_becomes_internal_error(self, monkeypatch):
-        install_query(monkeypatch, Mock(return_value=response([{"slack_user_name": "ada", "points": 1}])))
+        install_query(monkeypatch, Mock(return_value=response([{"username": "ada", "points": 1}])))
 
         with pytest.raises(DatabaseException) as exc_info:
-            user_repo.get_top(5)
+            user_repo.get_top("slack", 5)
 
         assert type(exc_info.value) is DatabaseException
         assert exc_info.value.code == "500"
@@ -173,20 +176,20 @@ class TestDatabaseEdgeCases:
     def test_delete_user_returns_deleted_row(self, monkeypatch):
         query = install_query(
             monkeypatch,
-            Mock(return_value=response([{"slack_user_id": "U1", "slack_user_name": "ada", "points": 4}])),
+            Mock(return_value=response([{"platform": "slack", "user_id": "U1", "username": "ada", "points": 4}])),
         )
 
-        deleted = user_repo.delete_user("U1")
+        deleted = user_repo.delete_user("slack", "U1")
 
-        assert deleted.slack_user_id == "U1"
+        assert deleted.user_id == "U1"
         query.delete.assert_called_once_with()
-        query.eq.assert_called_once_with("slack_user_id", "U1")
+        assert query.eq.call_args_list == [call("platform", "slack"), call("user_id", "U1")]
 
     def test_delete_user_missing_row_is_user_not_found(self, monkeypatch):
         install_query(monkeypatch, Mock(return_value=response([])))
 
         with pytest.raises(UserNotFoundException) as exc_info:
-            user_repo.delete_user("nobody")
+            user_repo.delete_user("slack", "nobody")
 
         assert exc_info.value.code == "404"
         assert exc_info.value.message == "User not found"

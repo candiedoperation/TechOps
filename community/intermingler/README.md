@@ -203,4 +203,18 @@ requests, `/listeners/functions.py` handles
 [Custom Steps](https://api.slack.com/automation/functions/custom-bolt) and so
 on.
 
+### `/src/Chat`
+
+The chat-platform abstraction. `ChatPlatform` and `ChatNormalizer` are the
+interfaces the rest of the app depends on, `SlackChatPlatform` and
+`SlackChatNormalizer` are the Slack implementations, and `ChatPlatformFactory`
+chooses which one to build. To support another platform, implement the two
+interfaces and add a branch to the factory.
+
+### `/migrations` and `DATABASE.md`
+
+SQL migrations for the Supabase database live in `/migrations`.
+[`DATABASE.md`](./DATABASE.md) documents every table, the indexes, constraints
+and foreign keys the app relies on, and which of them are already applied.
+
 # intermingler-app-dev

@@ -20,11 +20,11 @@ def api_error(code: Any, message: str | None = "db failure", details: Any = "det
 @exception_decorator
 def guarded(value: str = "ok"):
     if value == "unique":
-        raise api_error("23505", message="duplicate key", details="Key (slack_user_id)=(U1) already exists.")
+        raise api_error("23505", message="duplicate key", details="Key (platform, user_id)=(slack, U1) already exists.")
     if value == "unique-int":
         raise api_error(23505, details=None)
     if value == "missing-fk":
-        raise api_error("23503", message="foreign key", details="Key (slack_user_id)=(U9) is not present.")
+        raise api_error("23503", message="foreign key", details="Key (platform, user_id)=(slack, U9) is not present.")
     if value == "other":
         raise api_error("XX000", message="connection reset", details=None)
     if value == "empty":
@@ -52,7 +52,7 @@ class TestExceptionDecorator:
         assert error.message == "User already exists"
         assert isinstance(error.__cause__, APIError)
         assert error.__cause__.code == "23505"
-        assert error.__cause__.details == "Key (slack_user_id)=(U1) already exists."
+        assert error.__cause__.details == "Key (platform, user_id)=(slack, U1) already exists."
 
     def test_numeric_unique_code_is_an_internal_error(self, caplog):
         with caplog.at_level(logging.ERROR):

@@ -16,4 +16,7 @@ Run `ruff check .`, `ruff format --check .`, and `pytest`. CI runs the same on e
 
 ## Code Style
 
-- No code comments. Make the code explain itself with clear names, tests, or types. Put the reason for a change in the PR description.
+- Document every module, class and method with a docstring that says what it does and why it exists. Use the epytext tags `@param name:`, `@return:` and `@raise ExceptionType:` where they apply.
+- Add a short inline comment above any line that is not obvious (regular expressions, decorators and closures, error mapping, framework callbacks that rely on parameter names).
+- Keep comments about what the code does and why. Put the history of a change in the PR description instead.
+- When a change adds or alters a table, column, index, constraint or foreign key, update `DATABASE.md` and add a migration in `migrations/`.

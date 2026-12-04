@@ -1,3 +1,5 @@
+"""Logging setup: a rotating debug file plus an INFO console stream."""
+
 from logging.config import dictConfig
 from pathlib import Path
 
@@ -6,10 +8,19 @@ BOT_LOG = LOG_DIR / "bot.log"
 
 
 def configure_logging() -> None:
+    """Configure the root logger and per-package log levels. Call once at startup.
+
+    Writes everything at DEBUG and above to ``logs/bot.log`` (rotated at about 1 MB, five backups kept) and
+    INFO and above to the console. Application packages log at DEBUG; noisy third-party libraries are kept
+    at INFO or WARNING so they do not drown out the bot's own messages.
+
+    @raise OSError: If the ``logs`` directory cannot be created or the log file cannot be opened.
+    """
     LOG_DIR.mkdir(exist_ok=True)
     dictConfig(
         {
             "version": 1,
+            # Keep loggers created before this call (for example by imported libraries) working.
             "disable_existing_loggers": False,
             "formatters": {
                 "bot": {
