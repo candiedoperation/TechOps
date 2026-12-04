@@ -94,6 +94,7 @@ export type KanbanCardProps<T extends KanbanItemProps = KanbanItemProps> = T &
         children?: ReactNode;
         className?: string;
         disabled?: boolean;
+        selected?: boolean;
     };
 
 export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
@@ -102,8 +103,10 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
     children,
     className,
     disabled,
+    selected,
     ...props
 }: KanbanCardProps<T>) => {
+    const { onClick, onDoubleClick, ...cardProps } = props;
     const {
         attributes,
         listeners,
@@ -124,9 +127,17 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
 
     return (
         <>
-            <div style={style} ref={setNodeRef} {...attributes} {...listeners}>
+            <div
+                style={style}
+                ref={setNodeRef}
+                {...attributes}
+                {...listeners}
+                aria-pressed={selected}
+                onClick={onClick}
+                onDoubleClick={onDoubleClick}
+            >
                 <Card
-                    {...props}
+                    {...cardProps}
                     className={cn(
                         "gap-4 rounded-md shadow-sm relative",
                         disabled
@@ -149,7 +160,7 @@ export const KanbanCard = <T extends KanbanItemProps = KanbanItemProps>({
             {activeCardId === id && (
                 <t.In>
                     <Card
-                        {...props}
+                        {...cardProps}
                         className={cn(
                             "cursor-grab gap-4 rounded-md shadow-sm ring-2 ring-primary",
                             isDragging && "cursor-grabbing",

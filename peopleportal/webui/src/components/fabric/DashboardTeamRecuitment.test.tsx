@@ -209,7 +209,9 @@ function openBoard(search = "") {
 }
 
 async function openA() {
-    await userEvent.click(await screen.findByText("Applicant A"));
+    await userEvent.dblClick(
+        await screen.findByRole("button", { name: /Applicant A/ }),
+    );
     await screen.findByText("Background a");
     await screen.findByRole("link", { name: /Open resume/ });
 }
@@ -260,7 +262,9 @@ describe("recruitment review", () => {
         responses.set(`${apiPath}/person-a/resume`, slowResume.promise);
         responses.set(`${apiPath}/person-a/otherapps`, slowHistory.promise);
         openBoard();
-        await userEvent.click(await screen.findByText("Applicant A"));
+        await userEvent.dblClick(
+            await screen.findByRole("button", { name: /Applicant A/ }),
+        );
         expect(
             screen.getByText("Loading other applications…"),
         ).toBeInTheDocument();
@@ -343,9 +347,7 @@ describe("recruitment review", () => {
     it("queues selected applicants and shows the persisted batch progress", async () => {
         openBoard();
         await userEvent.click(
-            await screen.findByRole("checkbox", {
-                name: "Select Applicant A",
-            }),
+            await screen.findByRole("button", { name: /Applicant A/ }),
         );
         await userEvent.click(
             screen.getByRole("button", { name: "Update selected (1)" }),
@@ -382,9 +384,7 @@ describe("recruitment review", () => {
     it("queues Potential Hire as a stage-only batch", async () => {
         openBoard();
         await userEvent.click(
-            await screen.findByRole("checkbox", {
-                name: "Select Applicant A",
-            }),
+            await screen.findByRole("button", { name: /Applicant A/ }),
         );
         await userEvent.click(
             screen.getByRole("button", { name: "Update selected (1)" }),
@@ -423,12 +423,10 @@ describe("recruitment review", () => {
     it("uses a selected-card drag to confirm and queue the whole selection", async () => {
         openBoard();
         await userEvent.click(
-            await screen.findByRole("checkbox", {
-                name: "Select Applicant A",
-            }),
+            await screen.findByRole("button", { name: /Applicant A/ }),
         );
         await userEvent.click(
-            screen.getByRole("checkbox", { name: "Select Applicant B" }),
+            screen.getByRole("button", { name: /Applicant B/ }),
         );
 
         await userEvent.click(
@@ -441,7 +439,9 @@ describe("recruitment review", () => {
             await screen.findByText("Interview scheduling link"),
         ).toBeInTheDocument();
         expect(
-            screen.getByText("Drag a selected card to a status to queue the group (Hired excluded)."),
+            screen.getByText(
+                /Click cards to select; double-click to open details\..*Drag a selected card to a status to queue the group \(Hired excluded\)\./,
+            ),
         ).toBeInTheDocument();
 
         await userEvent.type(
@@ -527,11 +527,35 @@ describe("recruitment review", () => {
         openBoard();
 
         expect(
-            await screen.findByRole("checkbox", {
-                name: "Select Applicant A",
-            }),
-        ).toBeDisabled();
+            await screen.findByRole("button", { name: /Applicant A/ }),
+        ).toHaveAttribute("aria-disabled", "true");
         expect(screen.queryByText("Update pending")).not.toBeInTheDocument();
+    });
+
+    it("selects and highlights a card on click without a checkbox", async () => {
+        openBoard();
+        const applicantCard = await screen.findByRole("button", {
+            name: /Applicant A/,
+        });
+
+        await userEvent.click(applicantCard);
+
+        expect(applicantCard).toHaveAttribute("aria-pressed", "true");
+        expect(applicantCard.querySelector(".ring-primary")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("checkbox", { name: /Applicant A/ }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("opens applicant details on double-click", async () => {
+        const { router } = openBoard();
+        await userEvent.dblClick(
+            await screen.findByRole("button", { name: /Applicant A/ }),
+        );
+
+        expect(await screen.findByText("Background a")).toBeInTheDocument();
+        expect(router.state.location.search).toBe("?application=a");
     });
 
     it.each(["Rejected", "Hired"])(

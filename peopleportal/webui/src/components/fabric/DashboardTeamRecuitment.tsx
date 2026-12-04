@@ -968,10 +968,13 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                     >
                                         Clear selection
                                     </Button>
-                                    {selectedApplicationIds.length > 1 && (
+                                    {selectedApplicationIds.length > 0 && (
                                         <span className="text-sm text-muted-foreground">
-                                            Drag a selected card to a status to
-                                            queue the group (Hired excluded).
+                                            Click cards to select; double-click
+                                            to open details.
+                                            {selectedApplicationIds.length >
+                                                1 &&
+                                                " Drag a selected card to a status to queue the group (Hired excluded)."}
                                         </span>
                                     )}
                                 </>
@@ -1046,10 +1049,17 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                 {(
                                                     item: RecruitmentApplication,
                                                 ) => {
+                                                    const isSelected =
+                                                        selectedApplicationIds.includes(
+                                                            item.id,
+                                                        );
                                                     return (
                                                         <KanbanCard
                                                             id={item.id}
                                                             name={item.name}
+                                                            selected={
+                                                                isSelected
+                                                            }
                                                             disabled={
                                                                 item.stageUpdatePending ||
                                                                 review.stage.isPending ||
@@ -1059,8 +1069,42 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                                 item.stage ===
                                                                     "Hired"
                                                             }
-                                                            className="bg-background hover:bg-muted/50 transition-colors border-border p-3"
-                                                            onClick={() =>
+                                                            className={cn(
+                                                                "bg-background hover:bg-muted/50 transition-colors border-border p-3",
+                                                                isSelected &&
+                                                                    "border-primary bg-primary/5 ring-2 ring-primary",
+                                                            )}
+                                                            onClick={() => {
+                                                                if (
+                                                                    item.stageUpdatePending ||
+                                                                    review.stage.isPending ||
+                                                                    isSubmittingBulkUpdate ||
+                                                                    item.stage ===
+                                                                        "Rejected" ||
+                                                                    item.stage ===
+                                                                        "Hired"
+                                                                ) {
+                                                                    return;
+                                                                }
+                                                                setSelectedApplicationIds(
+                                                                    (current) =>
+                                                                        current.includes(
+                                                                            item.id,
+                                                                        )
+                                                                            ? current.filter(
+                                                                                  (
+                                                                                      id,
+                                                                                  ) =>
+                                                                                      id !==
+                                                                                      item.id,
+                                                                              )
+                                                                            : [
+                                                                                  ...current,
+                                                                                  item.id,
+                                                                              ],
+                                                                );
+                                                            }}
+                                                            onDoubleClick={() =>
                                                                 selectApplication(
                                                                     item.id,
                                                                 )
@@ -1069,55 +1113,6 @@ function RecruitmentBoard({ teamId }: { teamId: string }) {
                                                             <div className="flex flex-col w-full">
                                                                 <div className="flex items-baseline justify-between gap-2">
                                                                     <div className="flex min-w-0 items-center gap-1">
-                                                                        <Checkbox
-                                                                            aria-label={`Select ${item.name}`}
-                                                                            disabled={
-                                                                                item.stageUpdatePending ||
-                                                                                review.stage.isPending ||
-                                                                                isSubmittingBulkUpdate ||
-                                                                                item.stage ===
-                                                                                    "Rejected" ||
-                                                                                item.stage ===
-                                                                                    "Hired"
-                                                                            }
-                                                                            checked={selectedApplicationIds.includes(
-                                                                                item.id,
-                                                                            )}
-                                                                            onClick={(
-                                                                                event,
-                                                                            ) => {
-                                                                                event.stopPropagation();
-                                                                            }}
-                                                                            onPointerDown={(
-                                                                                event,
-                                                                            ) => {
-                                                                                event.stopPropagation();
-                                                                            }}
-                                                                            onCheckedChange={(
-                                                                                checked,
-                                                                            ) => {
-                                                                                setSelectedApplicationIds(
-                                                                                    (current) =>
-                                                                                        checked ===
-                                                                                        true
-                                                                                            ? [
-                                                                                                  ...new Set(
-                                                                                                      [
-                                                                                                          ...current,
-                                                                                                          item.id,
-                                                                                                      ],
-                                                                                                  ),
-                                                                                              ]
-                                                                                            : current.filter(
-                                                                                                  (
-                                                                                                      id,
-                                                                                                  ) =>
-                                                                                                      id !==
-                                                                                                      item.id,
-                                                                                              ),
-                                                                                );
-                                                                            }}
-                                                                        />
                                                                         <span className="font-semibold text-xs truncate leading-tight">
                                                                             {
                                                                                 item.name
