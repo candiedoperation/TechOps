@@ -26,6 +26,8 @@ export enum ApplicationStage {
     HIRED = "Hired",
 }
 
+export type ApplicationEmailStatus = "sent" | "failed";
+
 export interface IApplication extends Document {
     applicantId: Schema.Types.ObjectId;
     teamPk: string;
@@ -37,7 +39,18 @@ export interface IApplication extends Document {
         stage: ApplicationStage;
         changedAt: Date;
         changedBy?: string;
+        bulkJobId?: string;
     }>;
+    lastEmailUpdate?: {
+        stage: ApplicationStage;
+        status: ApplicationEmailStatus;
+        updatedAt: Date;
+    };
+    stageUpdateLock?: {
+        operationId: string;
+        targetStage: ApplicationStage;
+        lockedAt: Date;
+    };
     hiredRole?: string;
     hiredSubteamPk?: string;
     appDevInternalPk?: number;
@@ -90,8 +103,28 @@ const ApplicationSchema = new Schema<IApplication>(
                 },
                 changedAt: { type: Date, default: Date.now },
                 changedBy: { type: String },
+                bulkJobId: { type: String },
             },
         ],
+        lastEmailUpdate: {
+            stage: {
+                type: String,
+                enum: Object.values(ApplicationStage),
+            },
+            status: {
+                type: String,
+                enum: ["sent", "failed"],
+            },
+            updatedAt: { type: Date },
+        },
+        stageUpdateLock: {
+            operationId: { type: String },
+            targetStage: {
+                type: String,
+                enum: Object.values(ApplicationStage),
+            },
+            lockedAt: { type: Date },
+        },
         hiredRole: { type: String, required: false },
         hiredSubteamPk: { type: String, required: false },
         stars: { type: Number, required: true, default: 0, min: 0, max: 5 },

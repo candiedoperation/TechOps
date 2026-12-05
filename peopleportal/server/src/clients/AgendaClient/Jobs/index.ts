@@ -1,4 +1,5 @@
 import { Job, JobDefinition } from "agenda";
+import { Types } from "mongoose";
 import { DateTime } from "luxon";
 import { EmailClient } from "../../EmailClient";
 import { EmailSendRequest } from "../../EmailClient/models";
@@ -10,6 +11,23 @@ import { HydratedDocument } from "mongoose";
 import { ENABLED_SHARED_RESOURCES } from "../../../config";
 import { SlackClient } from "../../SlackClient";
 import { DiscordClient } from "../../DiscordClient";
+import {
+    Application,
+    IApplication,
+    ApplicationStage,
+} from "../../../models/Application";
+import {
+    BulkApplicationRecipientStatus,
+    BulkApplicationUpdateJob,
+    BulkApplicationUpdateRecipient,
+    BulkApplicationUpdateStatus,
+} from "../../../models/BulkApplicationUpdate";
+import { isValidApplicationStageTransition } from "../../../models/application-stage-transitions";
+import {
+    acquireApplicationStageUpdateLock,
+    releaseApplicationStageUpdateLock,
+} from "../../../models/application-stage-update-lock";
+import { logger } from "../../../utils/logger";
 
 interface _JobData {
     jobName: string;
@@ -145,6 +163,87 @@ export interface SendEmailJobPayload extends JobPayload {
 
 export interface SendEventRemindersPayload extends JobPayload {
     eventId: string;
+}
+
+export interface SendBulkApplicationUpdatesPayload extends JobPayload {
+    jobId: string;
+}
+
+export async function recoverQueuedBulkApplicationUpdates(
+    scheduleJob: (jobId: string) => Promise<void>,
+): Promise<void> {
+    const queuedJobs = await BulkApplicationUpdateJob.find({
+        status: BulkApplicationUpdateStatus.QUEUED,
+    })
+        .select("_id")
+        .exec();
+
+    for (const queuedJob of queuedJobs) {
+        const pendingRecipients =
+            await BulkApplicationUpdateRecipient.countDocuments({
+                jobId: queuedJob._id,
+                status: BulkApplicationRecipientStatus.PENDING,
+            }).exec();
+        if (pendingRecipients === 0) continue;
+
+        await scheduleJob(queuedJob._id.toString());
+    }
+}
+
+export async function reconcileApplicationStageUpdateLocks(): Promise<void> {
+    const applications = await Application.find({
+        "stageUpdateLock.operationId": { $exists: true },
+    })
+        .select("_id stage stageUpdateLock")
+        .exec();
+
+    for (const application of applications) {
+        const lock = application.stageUpdateLock;
+        if (!lock) continue;
+
+        if (
+            (application.stage === ApplicationStage.HIRED ||
+                application.stage === ApplicationStage.REJECTED) &&
+            lock.targetStage === application.stage
+        ) {
+            await releaseApplicationStageUpdateLock(
+                lock.operationId,
+                application._id.toString(),
+            );
+            continue;
+        }
+
+        if (!Types.ObjectId.isValid(lock.operationId)) continue;
+
+        const completedRecipient =
+            await BulkApplicationUpdateRecipient.findOne({
+                jobId: lock.operationId,
+                applicationId: application._id.toString(),
+                $or: [
+                    {
+                        status: {
+                            $in: [
+                                BulkApplicationRecipientStatus.SENT,
+                                BulkApplicationRecipientStatus.UPDATED,
+                            ],
+                        },
+                    },
+                    {
+                        status: BulkApplicationRecipientStatus.FAILED,
+                        stageChangedAt: { $exists: false },
+                    },
+                ],
+            })
+                .select("_id")
+                .exec();
+
+        if (completedRecipient) {
+            await releaseApplicationStageUpdateLock(
+                lock.operationId,
+                application._id.toString(),
+            );
+        }
+    }
 }
 
 // Define Agenda jobs here
@@ -311,6 +410,274 @@ export const DefinedJobs: Record<
             removeOnComplete: true, // Frees space by removing job from MongoDB on completion
         },
     },
+
+    sendBulkApplicationUpdates: {
+        workerFunction: async (
+            job: Job<SendBulkApplicationUpdatesPayload>,
+        ) => {
+            const bulkJob = await BulkApplicationUpdateJob.findById(
+                job.attrs.data.jobId,
+            ).exec();
+            if (!bulkJob) {
+                throw new Error(
+                    `Bulk application update job ${job.attrs.data.jobId} was not found`,
+                );
+            }
+
+            bulkJob.status = BulkApplicationUpdateStatus.PROCESSING;
+            await bulkJob.save();
+
+            const recipients = await BulkApplicationUpdateRecipient.find({
+                jobId: bulkJob._id,
+                status: {
+                    $in: [
+                        BulkApplicationRecipientStatus.PENDING,
+                        BulkApplicationRecipientStatus.PROCESSING,
+                    ],
+                },
+            })
+                .sort({ createdAt: 1 })
+                .exec();
+            const emailClient = new EmailClient();
+
+            for (const recipient of recipients) {
+                const interruptedEmailAttempt =
+                    recipient.status ===
+                        BulkApplicationRecipientStatus.PROCESSING &&
+                    Boolean(recipient.emailAttemptStartedAt);
+                let application: IApplication | null = null;
+                recipient.status = BulkApplicationRecipientStatus.PROCESSING;
+                recipient.attempts += 1;
+                recipient.error = undefined;
+                recipient.failurePhase = undefined;
+                await recipient.save();
+
+                try {
+                    if (interruptedEmailAttempt) {
+                        recipient.status =
+                            BulkApplicationRecipientStatus.FAILED;
+                        recipient.failurePhase = "email";
+                        recipient.error =
+                            "Email delivery is uncertain because processing stopped during the send attempt. An explicit retry may send a duplicate.";
+                        await recipient.save();
+                        if (!recipient.stageChangedAt) {
+                            await releaseApplicationStageUpdateLockSafely(
+                                bulkJob._id.toString(),
+                                recipient.applicationId,
+                            );
+                        }
+                        continue;
+                    }
+
+                    application = await Application.findOne({
+                        _id: recipient.applicationId,
+                        teamPk: bulkJob.teamPk,
+                    }).exec();
+                    if (!application) {
+                        throw new Error(
+                            "Application no longer exists in this team",
+                        );
+                    }
+
+                    const existingBulkTransition =
+                        application.stageHistory.find(
+                            (entry) =>
+                                entry.bulkJobId === bulkJob._id.toString(),
+                        );
+                    const expectedLockStage =
+                        recipient.stageChangedAt || existingBulkTransition
+                            ? recipient.targetStage
+                            : recipient.previousStage;
+                    if (!expectedLockStage) {
+                        throw new Error(
+                            "Application stage cannot be reserved for this batch",
+                        );
+                    }
+
+                    if (
+                        application.stageUpdateLock?.operationId !==
+                        bulkJob._id.toString()
+                    ) {
+                        if (application.stageUpdateLock?.operationId) {
+                            throw new Error(
+                                "Application is reserved by another stage update",
+                            );
+                        }
+                        const lockAcquired =
+                            await acquireApplicationStageUpdateLock(
+                                recipient.applicationId,
+                                bulkJob.teamPk,
+                                expectedLockStage,
+                                bulkJob._id.toString(),
+                                recipient.targetStage,
+                            );
+                        if (!lockAcquired) {
+                            throw new Error(
+                                "Application stage changed or another stage update is in progress",
+                            );
+                        }
+                    }
+
+                    if (!recipient.stageChangedAt) {
+                        if (
+                            application.stage === recipient.targetStage &&
+                            existingBulkTransition
+                        ) {
+                            recipient.stageChangedAt =
+                                existingBulkTransition.changedAt;
+                        } else {
+                            if (
+                                !recipient.previousStage ||
+                                application.stage !==
+                                    recipient.previousStage ||
+                                !isValidApplicationStageTransition(
+                                    application.stage,
+                                    recipient.targetStage,
+                                )
+                            ) {
+                                throw new Error(
+                                    "Application stage changed after this batch was submitted",
+                                );
+                            }
+
+                            const changedAt = new Date();
+                            application.stage = recipient.targetStage;
+                            application.stageHistory.push({
+                                stage: recipient.targetStage,
+                                changedAt,
+                                changedBy: `${bulkJob.requestedByName} (${bulkJob.requestedByUsername})`,
+                                bulkJobId: bulkJob._id.toString(),
+                            });
+                            await application.save();
+                            recipient.stageChangedAt = changedAt;
+                        }
+                        await recipient.save();
+                    }
+
+                    if (
+                        recipient.targetStage ===
+                        ApplicationStage.POTENTIAL_HIRE
+                    ) {
+                        recipient.status = BulkApplicationRecipientStatus.UPDATED;
+                        recipient.failurePhase = undefined;
+                        recipient.error = undefined;
+                        await recipient.save();
+                        await releaseApplicationStageUpdateLockSafely(
+                            bulkJob._id.toString(),
+                            recipient.applicationId,
+                        );
+                        continue;
+                    }
+
+                    if (!recipient.email || !recipient.applicantName) {
+                        throw new Error(
+                            "Applicant contact information is unavailable",
+                        );
+                    }
+
+                    recipient.emailAttemptStartedAt = new Date();
+                    await recipient.save();
+
+                    if (recipient.targetStage === ApplicationStage.INTERVIEW) {
+                        await emailClient.send({
+                            to: recipient.email,
+                            cc: [bulkJob.requestedByEmail],
+                            replyTo: [bulkJob.requestedByEmail],
+                            subject: `Next Steps: ${bulkJob.teamName} Interview`,
+                            templateName: "RecruitInterviewRequest",
+                            templateVars: {
+                                applicantName: recipient.applicantName,
+                                interviewerName: bulkJob.requestedByName,
+                                teamName: bulkJob.teamName,
+                                interviewLink: bulkJob.interviewLink,
+                                interviewGuidelines:
+                                    bulkJob.interviewGuidelines,
+                            },
+                        });
+                    } else if (
+                        recipient.targetStage === ApplicationStage.REJECTED
+                    ) {
+                        await emailClient.send({
+                            to: recipient.email,
+                            cc: [bulkJob.requestedByEmail],
+                            replyTo: [bulkJob.requestedByEmail],
+                            subject: `Update on ${bulkJob.teamName}`,
+                            templateName: "RecruitApplicationDeclined",
+                            templateVars: {
+                                applicantName: recipient.applicantName,
+                                teamName: bulkJob.teamName,
+                            },
+                        });
+                    } else {
+                        throw new Error(
+                            `No bulk email template is available for ${recipient.targetStage}`,
+                        );
+                    }
+
+                    recipient.status = BulkApplicationRecipientStatus.SENT;
+                    recipient.failurePhase = undefined;
+                    recipient.error = undefined;
+                    recipient.sentAt = new Date();
+                    await recipient.save();
+                    await releaseApplicationStageUpdateLockSafely(
+                        bulkJob._id.toString(),
+                        recipient.applicationId,
+                    );
+                } catch (error: unknown) {
+                    recipient.status = BulkApplicationRecipientStatus.FAILED;
+                    recipient.failurePhase =
+                        recipient.stageChangedAt &&
+                        recipient.targetStage !==
+                            ApplicationStage.POTENTIAL_HIRE
+                            ? "email"
+                            : "stage";
+                    recipient.error =
+                        error instanceof Error
+                            ? error.message
+                            : "Unknown recipient processing error";
+                    await recipient.save();
+                    if (!recipient.stageChangedAt) {
+                        await releaseApplicationStageUpdateLockSafely(
+                            bulkJob._id.toString(),
+                            recipient.applicationId,
+                        );
+                    }
+                }
+            }
+
+            const remainingRecipients =
+                await BulkApplicationUpdateRecipient.countDocuments({
+                    jobId: bulkJob._id,
+                    status: {
+                        $in: [
+                            BulkApplicationRecipientStatus.PENDING,
+                            BulkApplicationRecipientStatus.PROCESSING,
+                        ],
+                    },
+                }).exec();
+            const unsuccessfulRecipients =
+                await BulkApplicationUpdateRecipient.countDocuments({
+                    jobId: bulkJob._id,
+                    status: {
+                        $in: [
+                            BulkApplicationRecipientStatus.FAILED,
+                            BulkApplicationRecipientStatus.VALIDATION_FAILED,
+                        ],
+                    },
+                }).exec();
+
+            bulkJob.status = remainingRecipients
+                ? BulkApplicationUpdateStatus.QUEUED
+                : unsuccessfulRecipients
+                  ? BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS
+                  : BulkApplicationUpdateStatus.COMPLETED;
+            await bulkJob.save();
+        },
+        options: {
+            concurrency: 1,
+            removeOnComplete: true,
+        },
+    },
 };
 
 // Define any static, repeating jobs here
@@ -323,3 +690,17 @@ export const RecurringJobs: RecurringJobSchedulingData[] = [
         },
     },
 ];
+
+async function releaseApplicationStageUpdateLockSafely(
+    operationId: string,
+    applicationId: string,
+): Promise<void> {
+    try {
+        await releaseApplicationStageUpdateLock(operationId, applicationId);
+    } catch (error: unknown) {
+        logger.error(
+            { err: error, applicationId, operationId },
+            "Failed to release completed application stage update lock; reconciliation will retry",
+        );
+    }
+}
