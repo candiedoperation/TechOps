@@ -559,6 +559,18 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SurveyScoreReport": {
+        "dataType": "refObject",
+        "properties": {
+            "projectPk": {"dataType":"string","required":true},
+            "rateeRole": {"ref":"SurveyRole","required":true},
+            "overallScore": {"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}],"required":true},
+            "change": {"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}],"required":true},
+            "months": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"criteria":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"reviewerCount":{"dataType":"double","required":true},"score":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}],"required":true},"text":{"dataType":"string","required":true},"key":{"dataType":"string","required":true}}},"required":true},"submissionCount":{"dataType":"double","required":true},"score":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}],"required":true},"month":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "SurveyPairing": {
         "dataType": "refObject",
         "properties": {
@@ -2663,6 +2675,38 @@ export function RegisterRoutes(app: Router) {
                 next,
                 validatedArgs,
                 successStatus: 204,
+              });
+            } catch (err) {
+                return next(err);
+            }
+        });
+        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+        const argsSurveyController_getLeadScores: Record<string, TsoaRoute.ParameterSchema> = {
+                leadPk: {"in":"path","name":"leadPk","required":true,"dataType":"string"},
+                semester: {"in":"query","name":"semester","required":true,"dataType":"string"},
+        };
+        app.get('/api/surveys/leads/:leadPk/scores',
+            authenticateMiddleware([{"executive":[]}]),
+            ...(fetchMiddlewares<RequestHandler>(SurveyController)),
+            ...(fetchMiddlewares<RequestHandler>(SurveyController.prototype.getLeadScores)),
+
+            async function SurveyController_getLeadScores(request: ExRequest, response: ExResponse, next: any) {
+
+            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+
+            let validatedArgs: any[] = [];
+            try {
+                validatedArgs = templateService.getValidatedArgs({ args: argsSurveyController_getLeadScores, request, response });
+
+                const controller = new SurveyController();
+
+              await templateService.apiHandler({
+                methodName: 'getLeadScores',
+                controller,
+                response,
+                next,
+                validatedArgs,
+                successStatus: 200,
               });
             } catch (err) {
                 return next(err);

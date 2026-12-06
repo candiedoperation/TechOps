@@ -240,7 +240,7 @@ const CorpDashboardContent = () => {
                         />
                         <Route
                             path="/org/people/:userPk"
-                            element={<DashboardPeopleInfo />}
+                            element={<DashboardPeopleInfo executivePk={userInfo.isExecutive ? userInfo.pk : undefined} />}
                         />
                         <Route
                             path="/org/teams"

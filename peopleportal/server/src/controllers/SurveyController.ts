@@ -25,6 +25,7 @@ import { AuthentikClient } from "../clients/AuthentikClient";
 import { MonthlySurveyAssignment, SurveyRole } from "../models/MonthlySurveyAssignment";
 import { ISurveyAnswer, SurveyResponse } from "../models/SurveyResponse";
 import { SurveyRound } from "../models/SurveyRound";
+import { calculateSurveyScores, SurveyScoreGroup, SurveyScoreReport } from "../utils/survey-scores";
 import { SURVEY_QUESTIONS, SURVEY_VERSION } from "../config/surveyQuestions";
 
 interface SurveyCard {
@@ -204,6 +205,48 @@ export class SurveyController extends Controller {
             throw error;
         }
         await markSubmitted(submittedAt);
+    }
+
+    /** Read aggregate lead survey scores for a semester. */
+    @Get("leads/{leadPk}/scores")
+    @Security("executive")
+    @SuccessResponse("200", "Survey scores retrieved")
+    public async getLeadScores(
+        @Path() leadPk: string,
+        @Query() semester: string,
+    ): Promise<{ reports: SurveyScoreReport[] }> {
+        const season = /^(FALL|SPRING)-(\d{4})$/.exec(semester);
+        if (!season) throw new CustomValidationError(400, "Use FALL-YYYY or SPRING-YYYY");
+        if (!/^\d+$/.test(leadPk)) throw new CustomValidationError(400, "Invalid lead ID");
+
+        const rounds = await SurveyRound.find({
+            seasonType: season[1],
+            seasonYear: Number(season[2]),
+        }).select({ roundId: 1, month: 1, surveyVersion: 1 }).lean();
+        if (!rounds.length) return { reports: [] };
+
+        const scope = {
+            roundId: { $in: rounds.map(round => round.roundId) },
+            rateePk: leadPk,
+            rateeRole: { $in: ["tech_lead", "project_lead"] },
+        };
+        const assignments = await MonthlySurveyAssignment.find(scope)
+            .select({ roundId: 1, projectPk: 1, rateeRole: 1 })
+            .sort({ projectPk: 1, rateeRole: 1 }).lean();
+        if (!assignments.length) return { reports: [] };
+
+        const assignedRounds = new Set(assignments.map(({ roundId }) => roundId));
+        if (rounds.some(round => assignedRounds.has(round.roundId) && round.surveyVersion !== SURVEY_VERSION)) {
+            throw new ResourceAccessError(503, "Unsupported survey question version");
+        }
+
+        const groups = new Map<string, SurveyScoreGroup>();
+        for (const { projectPk, rateeRole } of assignments) {
+            groups.set(JSON.stringify([projectPk, rateeRole]), { projectPk, rateeRole });
+        }
+        const responses = await SurveyResponse.find(scope)
+            .select({ roundId: 1, projectPk: 1, rateeRole: 1, respondentPk: 1, answers: 1 }).lean();
+        return { reports: calculateSurveyScores([...groups.values()], rounds, responses) };
     }
 
     /** Generate from one explicitly selected, completed semester-end snapshot. */
