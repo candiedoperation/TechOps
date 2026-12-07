@@ -36,6 +36,15 @@ export enum BulkApplicationRecipientStatus {
 }
 
 export type BulkApplicationFailurePhase = "stage" | "email" | "queue";
+export type BulkApplicationEmailSubmissionStatus =
+    | "accepted"
+    | "failed"
+    | "intercepted";
+export type BulkApplicationWebhookDeliveryStatus =
+    | "pending"
+    | "delivered"
+    | "disabled"
+    | "failed";
 
 export interface IBulkApplicationUpdateJob extends Document {
     teamPk: string;
@@ -47,6 +56,10 @@ export interface IBulkApplicationUpdateJob extends Document {
     requestedByEmail: string;
     requestedByUsername: string;
     status: BulkApplicationUpdateStatus;
+    webhookDeliveryStatus: BulkApplicationWebhookDeliveryStatus;
+    webhookDeliveryEventId?: string | undefined;
+    webhookDeliveredAt?: Date | undefined;
+    webhookDeliveryError?: string | undefined;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -66,6 +79,8 @@ export interface IBulkApplicationUpdateRecipient extends Document {
     attempts: number;
     stageChangedAt?: Date;
     emailAttemptStartedAt?: Date;
+    emailSubmissionStatus?: BulkApplicationEmailSubmissionStatus | undefined;
+    smtpMessageId?: string | undefined;
     sentAt?: Date;
     createdAt: Date;
     updatedAt: Date;
@@ -92,6 +107,15 @@ const BulkApplicationUpdateJobSchema =
                 required: true,
                 default: BulkApplicationUpdateStatus.QUEUED,
             },
+            webhookDeliveryStatus: {
+                type: String,
+                enum: ["pending", "delivered", "disabled", "failed"],
+                required: true,
+                default: "pending",
+            },
+            webhookDeliveryEventId: { type: String },
+            webhookDeliveredAt: { type: Date },
+            webhookDeliveryError: { type: String },
         },
         { timestamps: true },
     );
@@ -131,6 +155,11 @@ const BulkApplicationUpdateRecipientSchema =
             attempts: { type: Number, required: true, default: 0 },
             stageChangedAt: { type: Date },
             emailAttemptStartedAt: { type: Date },
+            emailSubmissionStatus: {
+                type: String,
+                enum: ["accepted", "failed", "intercepted"],
+            },
+            smtpMessageId: { type: String },
             sentAt: { type: Date },
         },
         { timestamps: true },

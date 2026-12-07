@@ -17,6 +17,7 @@ const {
 const { ATSController } = require("../../dist/controllers/ATSController.js");
 const { agendaClient } = require("../../dist/clients/AgendaClient/index.js");
 const { EmailClient } = require("../../dist/clients/EmailClient/index.js");
+const { WebhookClient } = require("../../dist/clients/WebhookClient/index.js");
 const {
   DefinedJobs,
   reconcileApplicationStageUpdateLocks,
@@ -29,6 +30,7 @@ let mongo;
 let applicantCounter = 0;
 let originalScheduleJobOnce;
 let originalEmailSend;
+let originalWebhookSend;
 let scheduledJobs;
 
 test.before(async () => {
@@ -52,12 +54,22 @@ test.beforeEach(async () => {
   originalScheduleJobOnce = agendaClient.scheduleJobOnce;
   agendaClient.scheduleJobOnce = async (data) => scheduledJobs.push(data);
   originalEmailSend = EmailClient.prototype.send;
+  originalWebhookSend = WebhookClient.prototype.send;
 });
 
 test.afterEach(() => {
   agendaClient.scheduleJobOnce = originalScheduleJobOnce;
   EmailClient.prototype.send = originalEmailSend;
+  WebhookClient.prototype.send = originalWebhookSend;
 });
+
+function acceptedEmailResult(request) {
+  return {
+    accepted: [request.to],
+    rejected: [],
+    messageId: "smtp-message-1",
+  };
+}
 
 const recruiterRequest = () => ({
   session: {
@@ -227,8 +239,14 @@ test("worker changes stage, sends the configured template, and persists success"
     interviewPayload([String(application._id)]),
   );
   const sent = [];
+  let batchWebhook;
   EmailClient.prototype.send = async (request) => {
     sent.push(request);
+    return acceptedEmailResult(request);
+  };
+  WebhookClient.prototype.send = async (event) => {
+    batchWebhook = event;
+    return "delivered";
   };
 
   await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
@@ -251,8 +269,25 @@ test("worker changes stage, sends the configured template, and persists success"
   assert.equal(sent[0].to, applicant.email);
   assert.equal(sent[0].templateName, "RecruitInterviewRequest");
   assert.equal(recipient.status, BulkApplicationRecipientStatus.SENT);
+  assert.equal(recipient.emailSubmissionStatus, "accepted");
+  assert.equal(recipient.smtpMessageId, "smtp-message-1");
   assert.ok(recipient.sentAt);
   assert.equal(job.status, "completed");
+  assert.equal(job.webhookDeliveryStatus, "delivered");
+  assert.equal(batchWebhook.type, "ats.application-stage-batch.completed");
+  assert.equal(batchWebhook.data.outcomeMeaning, "smtp_submission");
+  assert.equal(batchWebhook.data.recipients[0].submissionStatus, "accepted");
+  assert.equal(batchWebhook.data.recipients[0].email, applicant.email);
+  const details = await controller.getBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    created.jobId,
+  );
+  assert.equal(details.webhookDeliveryStatus, "delivered");
+  assert.equal(
+    details.recipients[0].emailSubmissionStatus,
+    "accepted",
+  );
   assert.equal(updatedApplication.stageUpdateLock?.operationId, undefined);
   assert.equal(
     (await controller.getTeamApplications(TEAM_PK))[0].stageUpdatePending,
@@ -276,7 +311,8 @@ test("a lock-release failure does not overwrite a successful email outcome", asy
   stageUpdateLocks.releaseApplicationStageUpdateLock = async () => {
     throw new Error("Mongo temporarily unavailable");
   };
-  EmailClient.prototype.send = async () => undefined;
+  EmailClient.prototype.send = async (request) =>
+    acceptedEmailResult(request);
 
   try {
     await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
@@ -301,6 +337,80 @@ test("a lock-release failure does not overwrite a successful email outcome", asy
   const reconciledApplication = await Application.findById(application._id);
   assert.equal(reconciledApplication.stage, ApplicationStage.REJECTED);
   assert.equal(reconciledApplication.stageUpdateLock?.operationId, undefined);
+});
+
+test("SMTP recipient rejection is reported as a failed submission", async () => {
+  const { application } = await seedApplication();
+  const controller = controllerWithTeam();
+  const created = await controller.createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.REJECTED,
+    },
+  );
+  let batchWebhook;
+  EmailClient.prototype.send = async (request) => ({
+    accepted: [],
+    rejected: [request.to],
+    messageId: "smtp-message-rejected",
+  });
+  WebhookClient.prototype.send = async (event) => {
+    batchWebhook = event;
+    return "delivered";
+  };
+
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+
+  const recipient = await BulkApplicationUpdateRecipient.findOne({
+    jobId: created.jobId,
+  });
+  assert.equal(recipient.status, BulkApplicationRecipientStatus.FAILED);
+  assert.equal(recipient.failurePhase, "email");
+  assert.equal(recipient.emailSubmissionStatus, "failed");
+  assert.equal(
+    batchWebhook.data.recipients[0].submissionStatus,
+    "failed",
+  );
+});
+
+test("webhook delivery failure is recorded without retrying submitted email", async () => {
+  const { application } = await seedApplication();
+  const created = await controllerWithTeam().createBulkApplicationUpdate(
+    recruiterRequest(),
+    TEAM_PK,
+    {
+      applicationIds: [String(application._id)],
+      stage: ApplicationStage.REJECTED,
+    },
+  );
+  let emailSendAttempts = 0;
+  let webhookAttempts = 0;
+  EmailClient.prototype.send = async (request) => {
+    emailSendAttempts += 1;
+    return acceptedEmailResult(request);
+  };
+  WebhookClient.prototype.send = async () => {
+    webhookAttempts += 1;
+    throw new Error("Webhook unavailable");
+  };
+
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+  await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
+    attrs: { data: { jobId: created.jobId } },
+  });
+
+  const job = await BulkApplicationUpdateJob.findById(created.jobId);
+  assert.equal(job.status, BulkApplicationUpdateStatus.COMPLETED);
+  assert.equal(job.webhookDeliveryStatus, "failed");
+  assert.match(job.webhookDeliveryError, /Webhook unavailable/);
+  assert.equal(emailSendAttempts, 1);
+  assert.equal(webhookAttempts, 1);
 });
 
 test("recovery requeues only persisted queued batches with pending recipients", async () => {
@@ -342,6 +452,11 @@ test("email failures remain retryable without repeating the stage change", async
     },
   );
   let sendAttempts = 0;
+  const batchWebhooks = [];
+  WebhookClient.prototype.send = async (event) => {
+    batchWebhooks.push(event);
+    return "delivered";
+  };
   EmailClient.prototype.send = async () => {
     sendAttempts += 1;
     throw new Error("SMTP unavailable");
@@ -356,6 +471,11 @@ test("email failures remain retryable without repeating the stage change", async
   });
   assert.equal(failedRecipient.status, BulkApplicationRecipientStatus.FAILED);
   assert.equal(failedRecipient.failurePhase, "email");
+  assert.equal(failedRecipient.emailSubmissionStatus, "failed");
+  assert.equal(
+    batchWebhooks[0].data.recipients[0].submissionStatus,
+    "failed",
+  );
   assert.ok(failedRecipient.stageChangedAt);
   assert.ok(failedRecipient.emailAttemptStartedAt);
   assert.equal(
@@ -366,6 +486,7 @@ test("email failures remain retryable without repeating the stage change", async
   await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
     attrs: { data: { jobId: created.jobId } },
   });
+  assert.equal(batchWebhooks.length, 1, "completed batch webhook is idempotent");
   assert.equal(sendAttempts, 1, "failed email must not retry automatically");
 
   const originalHistoryLength = (
@@ -375,6 +496,7 @@ test("email failures remain retryable without repeating the stage change", async
   EmailClient.prototype.send = async (request) => {
     sendAttempts += 1;
     retriedEmail = request;
+    return acceptedEmailResult(request);
   };
   const retryResult = await controller.retryBulkApplicationUpdate(
     recruiterRequest(),
@@ -393,6 +515,11 @@ test("email failures remain retryable without repeating the stage change", async
   const finalApplication = await Application.findById(application._id);
 
   assert.equal(completedRecipient.status, BulkApplicationRecipientStatus.SENT);
+  assert.equal(batchWebhooks.length, 2, "retry emits an updated batch event");
+  assert.equal(
+    batchWebhooks[1].data.recipients[0].submissionStatus,
+    "accepted",
+  );
   assert.equal(retriedEmail.templateName, "RecruitApplicationDeclined");
   assert.equal(finalApplication.stageHistory.length, originalHistoryLength);
   assert.equal(finalApplication.stageUpdateLock?.operationId, undefined);
@@ -508,7 +635,8 @@ test("a queue outage is recorded and can be retried", async () => {
   assert.equal(queuedRecipient.stageChangedAt, undefined);
   assert.equal(scheduledJobs.length, 1);
 
-  EmailClient.prototype.send = async () => undefined;
+  EmailClient.prototype.send = async (request) =>
+    acceptedEmailResult(request);
   await DefinedJobs.sendBulkApplicationUpdates.workerFunction({
     attrs: { data: { jobId: created.jobId } },
   });

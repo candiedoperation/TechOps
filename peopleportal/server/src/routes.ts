@@ -1105,6 +1105,11 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BulkApplicationEmailSubmissionStatus": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["accepted"]},{"dataType":"enum","enums":["failed"]},{"dataType":"enum","enums":["intercepted"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "ATSApplicationDetails": {
         "dataType": "refObject",
         "properties": {
@@ -1124,7 +1129,7 @@ const models: TsoaRoute.Models = {
             "hiredRole": {"dataType":"string"},
             "appDevInternalPk": {"dataType":"double"},
             "notes": {"dataType":"string"},
-            "emailUpdates": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"error":{"dataType":"string"},"sentAt":{"dataType":"datetime"},"createdAt":{"dataType":"datetime","required":true},"attempts":{"dataType":"double","required":true},"status":{"ref":"BulkApplicationRecipientStatus","required":true},"stage":{"ref":"ApplicationStage","required":true},"jobId":{"dataType":"string","required":true}}},"required":true},
+            "emailUpdates": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"error":{"dataType":"string"},"sentAt":{"dataType":"datetime"},"createdAt":{"dataType":"datetime","required":true},"attempts":{"dataType":"double","required":true},"smtpMessageId":{"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},"emailSubmissionStatus":{"dataType":"union","subSchemas":[{"ref":"BulkApplicationEmailSubmissionStatus"},{"dataType":"undefined"}]},"status":{"ref":"BulkApplicationRecipientStatus","required":true},"stage":{"ref":"ApplicationStage","required":true},"jobId":{"dataType":"string","required":true}}},"required":true},
         },
         "additionalProperties": false,
     },
@@ -1162,9 +1167,44 @@ const models: TsoaRoute.Models = {
         "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "BulkApplicationWebhookDeliveryStatus": {
+        "dataType": "refAlias",
+        "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["pending"]},{"dataType":"enum","enums":["delivered"]},{"dataType":"enum","enums":["disabled"]},{"dataType":"enum","enums":["failed"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ATSBulkApplicationUpdateSummary": {
+        "dataType": "refObject",
+        "properties": {
+            "jobId": {"dataType":"string","required":true},
+            "targetStage": {"ref":"ApplicationStage","required":true},
+            "status": {"ref":"BulkApplicationUpdateStatus","required":true},
+            "createdAt": {"dataType":"datetime","required":true},
+            "webhookDeliveryStatus": {"ref":"BulkApplicationWebhookDeliveryStatus","required":true},
+            "webhookDeliveredAt": {"dataType":"union","subSchemas":[{"dataType":"datetime"},{"dataType":"undefined"}]},
+            "webhookDeliveryError": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},
+            "counts": {"dataType":"nestedObjectLiteral","nestedProperties":{"validationFailed":{"dataType":"double","required":true},"failed":{"dataType":"double","required":true},"updated":{"dataType":"double","required":true},"sent":{"dataType":"double","required":true},"processing":{"dataType":"double","required":true},"pending":{"dataType":"double","required":true},"total":{"dataType":"double","required":true}},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "BulkApplicationFailurePhase": {
         "dataType": "refAlias",
         "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["stage"]},{"dataType":"enum","enums":["email"]},{"dataType":"enum","enums":["queue"]}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "ATSBulkApplicationUpdateDetails": {
+        "dataType": "refObject",
+        "properties": {
+            "jobId": {"dataType":"string","required":true},
+            "targetStage": {"ref":"ApplicationStage","required":true},
+            "status": {"ref":"BulkApplicationUpdateStatus","required":true},
+            "createdAt": {"dataType":"datetime","required":true},
+            "webhookDeliveryStatus": {"ref":"BulkApplicationWebhookDeliveryStatus","required":true},
+            "webhookDeliveredAt": {"dataType":"union","subSchemas":[{"dataType":"datetime"},{"dataType":"undefined"}]},
+            "webhookDeliveryError": {"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},
+            "recipients": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"createdAt":{"dataType":"datetime","required":true},"sentAt":{"dataType":"union","subSchemas":[{"dataType":"datetime"},{"dataType":"undefined"}]},"smtpMessageId":{"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},"emailSubmissionStatus":{"dataType":"union","subSchemas":[{"ref":"BulkApplicationEmailSubmissionStatus"},{"dataType":"undefined"}]},"attemptedAt":{"dataType":"union","subSchemas":[{"dataType":"datetime"},{"dataType":"undefined"}]},"stageChangedAt":{"dataType":"union","subSchemas":[{"dataType":"datetime"},{"dataType":"undefined"}]},"attempts":{"dataType":"double","required":true},"error":{"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},"failurePhase":{"dataType":"union","subSchemas":[{"ref":"BulkApplicationFailurePhase"},{"dataType":"undefined"}]},"status":{"ref":"BulkApplicationRecipientStatus","required":true},"targetStage":{"ref":"ApplicationStage","required":true},"previousStage":{"dataType":"union","subSchemas":[{"ref":"ApplicationStage"},{"dataType":"undefined"}]},"email":{"dataType":"union","subSchemas":[{"dataType":"string"},{"dataType":"undefined"}]},"applicantName":{"dataType":"string","required":true},"applicationId":{"dataType":"string","required":true}}},"required":true},
+        },
+        "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "BulkApplicationUpdateStatus.QUEUED": {

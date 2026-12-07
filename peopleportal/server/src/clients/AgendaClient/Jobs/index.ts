@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { Job, JobDefinition } from "agenda";
 import { Types } from "mongoose";
 import { DateTime } from "luxon";
@@ -18,6 +19,7 @@ import {
 } from "../../../models/Application";
 import {
     BulkApplicationRecipientStatus,
+    IBulkApplicationUpdateJob,
     BulkApplicationUpdateJob,
     BulkApplicationUpdateRecipient,
     BulkApplicationUpdateStatus,
@@ -28,6 +30,7 @@ import {
     releaseApplicationStageUpdateLock,
 } from "../../../models/application-stage-update-lock";
 import { logger } from "../../../utils/logger";
+import { WebhookClient } from "../../WebhookClient";
 
 interface _JobData {
     jobName: string;
@@ -569,18 +572,24 @@ export const DefinedJobs: Record<
                         continue;
                     }
 
-                    if (!recipient.email || !recipient.applicantName) {
+                    const applicantEmail = recipient.email;
+                    if (!applicantEmail || !recipient.applicantName) {
                         throw new Error(
                             "Applicant contact information is unavailable",
                         );
                     }
 
                     recipient.emailAttemptStartedAt = new Date();
+                    recipient.emailSubmissionStatus = undefined;
+                    recipient.smtpMessageId = undefined;
                     await recipient.save();
 
+                    let sendResult: Awaited<
+                        ReturnType<EmailClient["send"]>
+                    >;
                     if (recipient.targetStage === ApplicationStage.INTERVIEW) {
-                        await emailClient.send({
-                            to: recipient.email,
+                        sendResult = await emailClient.send({
+                            to: applicantEmail,
                             cc: [bulkJob.requestedByEmail],
                             replyTo: [bulkJob.requestedByEmail],
                             subject: `Next Steps: ${bulkJob.teamName} Interview`,
@@ -597,8 +606,8 @@ export const DefinedJobs: Record<
                     } else if (
                         recipient.targetStage === ApplicationStage.REJECTED
                     ) {
-                        await emailClient.send({
-                            to: recipient.email,
+                        sendResult = await emailClient.send({
+                            to: applicantEmail,
                             cc: [bulkJob.requestedByEmail],
                             replyTo: [bulkJob.requestedByEmail],
                             subject: `Update on ${bulkJob.teamName}`,
@@ -612,6 +621,34 @@ export const DefinedJobs: Record<
                         throw new Error(
                             `No bulk email template is available for ${recipient.targetStage}`,
                         );
+                    }
+
+                    if ("intercepted" in sendResult) {
+                        recipient.emailSubmissionStatus = "intercepted";
+                    } else {
+                        const applicantAccepted =
+                            sendResult.accepted.some((address: unknown) => {
+                                const acceptedAddress =
+                                    typeof address === "string"
+                                        ? address
+                                        : address &&
+                                            typeof address === "object" &&
+                                            "address" in address &&
+                                            typeof address.address === "string"
+                                          ? address.address
+                                          : undefined;
+                                return (
+                                    acceptedAddress?.toLowerCase() ===
+                                    applicantEmail.toLowerCase()
+                                );
+                            });
+                        if (!applicantAccepted) {
+                            throw new Error(
+                                "SMTP server did not accept the applicant recipient",
+                            );
+                        }
+                        recipient.emailSubmissionStatus = "accepted";
+                        recipient.smtpMessageId = sendResult.messageId;
                     }
 
                     recipient.status = BulkApplicationRecipientStatus.SENT;
@@ -635,6 +672,11 @@ export const DefinedJobs: Record<
                         error instanceof Error
                             ? error.message
                             : "Unknown recipient processing error";
+                    recipient.emailSubmissionStatus =
+                        recipient.failurePhase === "email" &&
+                        recipient.emailAttemptStartedAt
+                            ? "failed"
+                            : undefined;
                     await recipient.save();
                     if (!recipient.stageChangedAt) {
                         await releaseApplicationStageUpdateLockSafely(
@@ -672,6 +714,10 @@ export const DefinedJobs: Record<
                   ? BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS
                   : BulkApplicationUpdateStatus.COMPLETED;
             await bulkJob.save();
+
+            if (!remainingRecipients) {
+                await sendBulkApplicationUpdateWebhook(bulkJob);
+            }
         },
         options: {
             concurrency: 1,
@@ -679,6 +725,86 @@ export const DefinedJobs: Record<
         },
     },
 };
+
+async function sendBulkApplicationUpdateWebhook(
+    bulkJob: IBulkApplicationUpdateJob,
+): Promise<void> {
+    if (
+        bulkJob.webhookDeliveryStatus !== "pending" ||
+        ![
+            BulkApplicationUpdateStatus.COMPLETED,
+            BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS,
+        ].includes(bulkJob.status)
+    ) {
+        return;
+    }
+
+    bulkJob.webhookDeliveryEventId ??= randomUUID();
+    await bulkJob.save();
+
+    const recipients = await BulkApplicationUpdateRecipient.find({
+        jobId: bulkJob._id,
+    })
+        .sort({ createdAt: 1 })
+        .lean()
+        .exec();
+    const event = {
+        id: bulkJob.webhookDeliveryEventId,
+        type: "ats.application-stage-batch.completed",
+        occurredAt: new Date().toISOString(),
+        data: {
+            outcomeMeaning: "smtp_submission",
+            jobId: bulkJob._id.toString(),
+            targetStage: bulkJob.targetStage,
+            status: bulkJob.status,
+            recipients: recipients.map((recipient) => ({
+                applicationId: recipient.applicationId,
+                applicantName: recipient.applicantName,
+                email: recipient.email,
+                targetStage: recipient.targetStage,
+                submissionStatus:
+                    recipient.emailSubmissionStatus ??
+                    (recipient.status === BulkApplicationRecipientStatus.SENT
+                        ? "accepted"
+                        : recipient.failurePhase === "email" &&
+                            recipient.emailAttemptStartedAt
+                          ? "failed"
+                          : recipient.targetStage ===
+                              ApplicationStage.POTENTIAL_HIRE
+                            ? "not_applicable"
+                            : "not_attempted"),
+                smtpMessageId: recipient.smtpMessageId,
+                attempts: recipient.attempts,
+                attemptedAt: recipient.emailAttemptStartedAt,
+                submittedAt: recipient.sentAt,
+                error:
+                    recipient.failurePhase === "email"
+                        ? recipient.error
+                        : undefined,
+            })),
+        },
+    };
+
+    try {
+        bulkJob.webhookDeliveryStatus = await new WebhookClient().send(event);
+        bulkJob.webhookDeliveredAt =
+            bulkJob.webhookDeliveryStatus === "delivered"
+                ? new Date()
+                : undefined;
+        bulkJob.webhookDeliveryError = undefined;
+    } catch (error: unknown) {
+        bulkJob.webhookDeliveryStatus = "failed";
+        bulkJob.webhookDeliveryError =
+            error instanceof Error
+                ? error.message
+                : "Unknown webhook delivery error";
+        logger.error(
+            { err: error, jobId: bulkJob._id.toString() },
+            "Failed to deliver ATS batch webhook",
+        );
+    }
+    await bulkJob.save();
+}
 
 // Define any static, repeating jobs here
 export const RecurringJobs: RecurringJobSchedulingData[] = [

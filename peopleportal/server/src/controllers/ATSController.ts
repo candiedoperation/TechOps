@@ -50,6 +50,9 @@ import {
 } from "../models/Application";
 import {
     BulkApplicationRecipientStatus,
+    BulkApplicationEmailSubmissionStatus,
+    BulkApplicationFailurePhase,
+    BulkApplicationWebhookDeliveryStatus,
     BulkApplicationUpdateJob,
     BulkApplicationUpdateRecipient,
     BulkApplicationUpdateStatus,
@@ -129,6 +132,52 @@ interface ATSBulkApplicationUpdateRequest {
     interviewGuidelines?: string;
 }
 
+interface ATSBulkApplicationUpdateMetadata {
+    jobId: string;
+    targetStage: ApplicationStage;
+    status: BulkApplicationUpdateStatus;
+    createdAt: Date;
+    webhookDeliveryStatus: BulkApplicationWebhookDeliveryStatus;
+    webhookDeliveredAt?: Date | undefined;
+    webhookDeliveryError?: string | undefined;
+}
+
+interface ATSBulkApplicationUpdateSummary
+    extends ATSBulkApplicationUpdateMetadata {
+    counts: {
+        total: number;
+        pending: number;
+        processing: number;
+        sent: number;
+        updated: number;
+        failed: number;
+        validationFailed: number;
+    };
+}
+
+interface ATSBulkApplicationUpdateDetails
+    extends ATSBulkApplicationUpdateMetadata {
+    recipients: {
+        applicationId: string;
+        applicantName: string;
+        email?: string | undefined;
+        previousStage?: ApplicationStage | undefined;
+        targetStage: ApplicationStage;
+        status: BulkApplicationRecipientStatus;
+        failurePhase?: BulkApplicationFailurePhase | undefined;
+        error?: string | undefined;
+        attempts: number;
+        stageChangedAt?: Date | undefined;
+        attemptedAt?: Date | undefined;
+        emailSubmissionStatus?:
+            | BulkApplicationEmailSubmissionStatus
+            | undefined;
+        smtpMessageId?: string | undefined;
+        sentAt?: Date | undefined;
+        createdAt: Date;
+    }[];
+}
+
 interface ATSKanbanApplicationCard {
     id: string;
     applicantId: string;
@@ -167,6 +216,10 @@ interface ATSApplicationDetails extends ATSKanbanApplicationCard {
         jobId: string;
         stage: ApplicationStage;
         status: BulkApplicationRecipientStatus;
+        emailSubmissionStatus?:
+            | BulkApplicationEmailSubmissionStatus
+            | undefined;
+        smtpMessageId?: string | undefined;
         attempts: number;
         createdAt: Date;
         sentAt?: Date;
@@ -950,7 +1003,7 @@ export class ATSController extends Controller {
                 })
                     .sort({ createdAt: -1, _id: -1 })
                     .select(
-                        "jobId targetStage status attempts createdAt sentAt error",
+                        "jobId targetStage status emailSubmissionStatus smtpMessageId attempts createdAt sentAt error",
                     )
                     .lean()
                     .exec();
@@ -973,6 +1026,15 @@ export class ATSController extends Controller {
                     jobId: update.jobId.toString(),
                     stage: update.targetStage,
                     status: update.status,
+                    ...(update.emailSubmissionStatus
+                        ? {
+                              emailSubmissionStatus:
+                                  update.emailSubmissionStatus,
+                          }
+                        : {}),
+                    ...(update.smtpMessageId
+                        ? { smtpMessageId: update.smtpMessageId }
+                        : {}),
                     attempts: update.attempts,
                     createdAt: update.createdAt,
                     ...(update.sentAt ? { sentAt: update.sentAt } : {}),
@@ -1834,7 +1896,7 @@ export class ATSController extends Controller {
     async getBulkApplicationUpdates(
         @Request() req: express.Request,
         @Path() teamId: string,
-    ) {
+    ): Promise<ATSBulkApplicationUpdateSummary[] | { error: string; message: string }> {
         try {
             if (!req.session?.authorizedUser) {
                 this.setStatus(401);
@@ -1925,6 +1987,14 @@ export class ATSController extends Controller {
                                     .VALIDATION_FAILED
                             ] ?? 0,
                     },
+                    webhookDeliveryStatus:
+                        job.webhookDeliveryStatus ?? "pending",
+                    ...(job.webhookDeliveredAt
+                        ? { webhookDeliveredAt: job.webhookDeliveredAt }
+                        : {}),
+                    ...(job.webhookDeliveryError
+                        ? { webhookDeliveryError: job.webhookDeliveryError }
+                        : {}),
                 };
             });
         } catch (error: unknown) {
@@ -1948,7 +2018,9 @@ export class ATSController extends Controller {
         @Request() req: express.Request,
         @Path() teamId: string,
         @Path() jobId: string,
-    ) {
+    ): Promise<
+        ATSBulkApplicationUpdateDetails | { error: string; message: string }
+    > {
         if (!req.session?.authorizedUser) {
             this.setStatus(401);
             return {
@@ -1988,7 +2060,7 @@ export class ATSController extends Controller {
             })
                 .sort({ createdAt: 1 })
                 .select(
-                    "applicationId applicantName email previousStage targetStage status failurePhase error attempts stageChangedAt sentAt createdAt",
+                    "applicationId applicantName email previousStage targetStage status failurePhase error attempts stageChangedAt emailAttemptStartedAt emailSubmissionStatus smtpMessageId sentAt createdAt",
                 )
                 .lean()
                 .exec();
@@ -1998,6 +2070,14 @@ export class ATSController extends Controller {
                 targetStage: job.targetStage,
                 status: job.status,
                 createdAt: job.createdAt,
+                webhookDeliveryStatus:
+                    job.webhookDeliveryStatus ?? "pending",
+                ...(job.webhookDeliveredAt
+                    ? { webhookDeliveredAt: job.webhookDeliveredAt }
+                    : {}),
+                ...(job.webhookDeliveryError
+                    ? { webhookDeliveryError: job.webhookDeliveryError }
+                    : {}),
                 recipients: recipients.map((recipient) => ({
                     applicationId: recipient.applicationId,
                     applicantName: recipient.applicantName ?? "Unknown applicant",
@@ -2009,6 +2089,9 @@ export class ATSController extends Controller {
                     error: recipient.error,
                     attempts: recipient.attempts,
                     stageChangedAt: recipient.stageChangedAt,
+                    attemptedAt: recipient.emailAttemptStartedAt,
+                    emailSubmissionStatus: recipient.emailSubmissionStatus,
+                    smtpMessageId: recipient.smtpMessageId,
                     sentAt: recipient.sentAt,
                     createdAt: recipient.createdAt,
                 })),
@@ -2162,6 +2245,8 @@ export class ATSController extends Controller {
                         error: 1,
                         failurePhase: 1,
                         emailAttemptStartedAt: 1,
+                        emailSubmissionStatus: 1,
+                        smtpMessageId: 1,
                         sentAt: 1,
                     },
                 },
@@ -2174,7 +2259,17 @@ export class ATSController extends Controller {
                         "The failed recipients have already been retried",
                 };
             }
+            const previousWebhookDelivery = {
+                status: job.webhookDeliveryStatus,
+                eventId: job.webhookDeliveryEventId,
+                deliveredAt: job.webhookDeliveredAt,
+                error: job.webhookDeliveryError,
+            };
             job.status = BulkApplicationUpdateStatus.QUEUED;
+            job.webhookDeliveryStatus = "pending";
+            delete job.webhookDeliveryEventId;
+            delete job.webhookDeliveredAt;
+            delete job.webhookDeliveryError;
             await job.save();
 
             try {
@@ -2213,6 +2308,20 @@ export class ATSController extends Controller {
                     { $unset: { stageUpdateLock: 1 } },
                 ).exec();
                 job.status = BulkApplicationUpdateStatus.COMPLETED_WITH_ERRORS;
+                job.webhookDeliveryStatus =
+                    previousWebhookDelivery.status ?? "pending";
+                if (previousWebhookDelivery.eventId) {
+                    job.webhookDeliveryEventId =
+                        previousWebhookDelivery.eventId;
+                }
+                if (previousWebhookDelivery.deliveredAt) {
+                    job.webhookDeliveredAt =
+                        previousWebhookDelivery.deliveredAt;
+                }
+                if (previousWebhookDelivery.error) {
+                    job.webhookDeliveryError =
+                        previousWebhookDelivery.error;
+                }
                 await job.save();
                 console.error("Failed to schedule bulk application retry", error);
                 this.setStatus(503);
