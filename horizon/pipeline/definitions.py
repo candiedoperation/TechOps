@@ -33,8 +33,10 @@ from .assets import (
     persist_member_repository_ownership,
     persist_pr_linked_commit_messages,
     persist_project_flow_metrics,
+    persist_project_ownership_metrics,
     persist_project_review_metrics,
     project_flow_metrics,
+    project_ownership_metrics,
     project_review_metrics,
 )
 from .checks import (
@@ -81,6 +83,8 @@ defs = Definitions(
         persist_project_flow_metrics,
         project_review_metrics,
         persist_project_review_metrics,
+        project_ownership_metrics,
+        persist_project_ownership_metrics,
     ],
     asset_checks=[
         capture_is_non_empty,

@@ -26,6 +26,7 @@ from ..resources import AuthentikRoster, Repository
 from ..storage import PostgresResource
 from .projects import ProjectMetricRow
 from ..projects.metrics_flow import FLOW_METRIC_KEYS
+from ..projects.metrics_ownership import OWNERSHIP_METRIC_KEYS
 from ..projects.metrics_review import REVIEW_METRIC_KEYS
 
 _SCHEMA_NAME = "horizon_gt_features"
@@ -432,6 +433,26 @@ def persist_project_review_metrics(
     _check_schema(feature_store_schema)
     rows = postgres.write_project_metrics(
         context.run.run_id, project_review_metrics, REVIEW_METRIC_KEYS
+    )
+    context.add_output_metadata({"rows": MetadataValue.int(rows)})
+    return rows
+
+
+@asset(
+    group_name="07_database",
+    kinds={"postgres"},
+    description="Stores T5.7 ownership and capacity metrics with the Dagster run id.",
+    metadata={"table": "horizon_projects.project_metrics"},
+)
+def persist_project_ownership_metrics(
+    context: AssetExecutionContext,
+    feature_store_schema: str,
+    project_ownership_metrics: list[ProjectMetricRow],
+    postgres: PostgresResource,
+) -> int:
+    _check_schema(feature_store_schema)
+    rows = postgres.write_project_metrics(
+        context.run.run_id, project_ownership_metrics, OWNERSHIP_METRIC_KEYS
     )
     context.add_output_metadata({"rows": MetadataValue.int(rows)})
     return rows

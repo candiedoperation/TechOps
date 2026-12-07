@@ -2,6 +2,8 @@
 
 T5.5 and T5.6 for now read FAKE DATA from a JSON fixture (see
 pipeline/projects/flow_source.py), because the T1.1 PR tables do not exist yet.
+T5.7 does the same (pipeline/projects/ownership_source.py) until T1.1, T2.5 and
+T2.6 exist.
 """
 
 from dataclasses import dataclass
@@ -11,7 +13,10 @@ from dagster import AssetExecutionContext, Config, MetadataValue, asset
 
 from ..projects.flow_source import SAMPLE_FIXTURE, FlowSource, load_flow_source
 from ..projects.metrics_flow import FlowMetric, project_flow_metrics as compute_flow_metrics
+from ..projects.metrics_ownership import project_ownership_metrics as compute_ownership_metrics
 from ..projects.metrics_review import project_review_metrics as compute_review_metrics
+from ..projects.ownership_source import SAMPLE_FIXTURE as OWNERSHIP_SAMPLE_FIXTURE
+from ..projects.ownership_source import load_ownership_source
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,46 @@ def project_review_metrics(
         _row(project.project_pk, metric)
         for project in source.projects
         for metric in compute_review_metrics(project.pull_requests, project.window_start, as_of)
+    ]
+    _output_metadata(context, config, as_of, source, rows)
+    return rows
+
+
+class OwnershipMetricsConfig(Config):
+    """Where the T5.7 inputs come from until T1.1, T2.5 and T2.6 land, and the run's as_of."""
+
+    source_path: str = str(OWNERSHIP_SAMPLE_FIXTURE)
+    as_of: str | None = None  # ISO time; defaults to the fixture's as_of, then now
+
+
+@asset(
+    group_name="08_project_metrics",
+    description=(
+        "T5.7 ownership and capacity metrics per project for the run's week: bus "
+        "factor, top owner share, ownership HHI, active contributors and engineers, "
+        "engineering team size, unresolved and former-member line shares. Reads a "
+        "JSON fixture until the T1.1, T2.5 and T2.6 tables exist."
+    ),
+)
+def project_ownership_metrics(
+    context: AssetExecutionContext, config: OwnershipMetricsConfig
+) -> list[ProjectMetricRow]:
+    source = load_ownership_source(config.source_path)
+    if config.as_of:
+        as_of = datetime.fromisoformat(config.as_of)
+    else:
+        as_of = source.as_of or datetime.now(timezone.utc)
+    rows = [
+        _row(project.project_pk, metric)
+        for project in source.projects
+        for metric in compute_ownership_metrics(
+            repositories=project.repositories,
+            runs=source.runs,
+            blame_rows=source.blame_rows,
+            activity=source.activity,
+            members=project.members,
+            as_of=as_of,
+        )
     ]
     _output_metadata(context, config, as_of, source, rows)
     return rows

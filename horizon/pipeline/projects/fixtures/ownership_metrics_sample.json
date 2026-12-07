@@ -1,0 +1,42 @@
+{
+  "_comment": "FAKE DATA for T5.7 until T1.1 (project_members, project_repositories), T2.5 (blame_commit_summary) and T2.6 (member_commit_activity) exist. Rows use the real column names. Lines match the T5.7 worked example: A 600, B 300, C 50 (left the project), 50 unresolved.",
+  "as_of": "2026-11-08T23:59:00-05:00",
+  "projects": [
+    {
+      "project_pk": "demo-project",
+      "repositories": [
+        {"organization": "demo-org", "repository": "web"},
+        {"organization": "demo-org", "repository": "api"}
+      ],
+      "members": [
+        {"authentik_user_pk": "A", "roles": ["tech_lead"]},
+        {"authentik_user_pk": "B", "roles": ["engineer"]},
+        {"authentik_user_pk": "D", "roles": ["engineer"]},
+        {"authentik_user_pk": "P", "roles": ["pm"]}
+      ]
+    }
+  ],
+  "pipeline_runs": [
+    {"run_id": "web-old", "organization": "demo-org", "repository": "web", "status": "complete", "completed_at": "2026-11-01T03:00:00-05:00"},
+    {"run_id": "web-new", "organization": "demo-org", "repository": "web", "status": "complete", "completed_at": "2026-11-08T03:00:00-05:00"},
+    {"run_id": "web-broken", "organization": "demo-org", "repository": "web", "status": "incomplete", "completed_at": null},
+    {"run_id": "api-new", "organization": "demo-org", "repository": "api", "status": "complete", "completed_at": "2026-11-08T03:10:00-05:00"}
+  ],
+  "blame_commit_summary": [
+    {"run_id": "web-old", "organization": "demo-org", "repository": "web", "authentik_user_pk": "A", "eligible": true, "line_count": 9999},
+    {"run_id": "web-new", "organization": "demo-org", "repository": "web", "authentik_user_pk": "A", "eligible": true, "line_count": 400},
+    {"run_id": "web-new", "organization": "demo-org", "repository": "web", "authentik_user_pk": "A", "eligible": false, "line_count": 5000},
+    {"run_id": "web-new", "organization": "demo-org", "repository": "web", "authentik_user_pk": "B", "eligible": true, "line_count": 300},
+    {"run_id": "web-new", "organization": "demo-org", "repository": "web", "authentik_user_pk": null, "eligible": true, "line_count": 50},
+    {"run_id": "api-new", "organization": "demo-org", "repository": "api", "authentik_user_pk": "A", "eligible": true, "line_count": 200},
+    {"run_id": "api-new", "organization": "demo-org", "repository": "api", "authentik_user_pk": "C", "eligible": true, "line_count": 50}
+  ],
+  "member_commit_activity": [
+    {"organization": "demo-org", "repository": "web", "authentik_user_pk": "A", "activity_at": "2026-11-05T10:00:00-05:00", "source": "default_branch", "eligible_lines_changed": 40},
+    {"organization": "demo-org", "repository": "api", "authentik_user_pk": "B", "activity_at": "2026-11-03T10:00:00-05:00", "source": "pr_branch", "eligible_lines_changed": null},
+    {"organization": "demo-org", "repository": "web", "authentik_user_pk": "D", "activity_at": "2026-11-06T10:00:00-05:00", "source": "default_branch", "eligible_lines_changed": 0},
+    {"organization": "demo-org", "repository": "web", "authentik_user_pk": "D", "activity_at": "2026-10-20T10:00:00-04:00", "source": "default_branch", "eligible_lines_changed": 25},
+    {"organization": "demo-org", "repository": "web", "authentik_user_pk": "P", "activity_at": "2026-11-07T10:00:00-05:00", "source": "default_branch", "eligible_lines_changed": 3},
+    {"organization": "demo-org", "repository": "web", "authentik_user_pk": "C", "activity_at": "2026-11-07T10:00:00-05:00", "source": "default_branch", "eligible_lines_changed": 10}
+  ]
+}
