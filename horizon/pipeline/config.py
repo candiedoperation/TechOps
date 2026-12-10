@@ -87,6 +87,53 @@ class PipelineSettings(BaseSettings):
         ),
         description="Postgres URL for the Horizon ownership feature store.",
     )
+    anthropic_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("ANTHROPIC_API_KEY", "HORIZON_ANTHROPIC_API_KEY"),
+        description="Anthropic API key for T4.6 ranking explanations; unset means fallbacks only.",
+    )
+    anthropic_model: str = Field(
+        default="claude-sonnet-5-5",
+        validation_alias=AliasChoices("HORIZON_ANTHROPIC_MODEL"),
+        description="Model for T4.6 ranking explanations.",
+    )
+
+    include_archived: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("HORIZON_INCLUDE_ARCHIVED"),
+        description=("Past-season backfill only: treat the season's archived projects and archived "
+                     "Gitea repositories as active. Leave unset for the weekly run."),
+    )
+    roster_source: str = Field(
+        default="peopleportal",
+        validation_alias=AliasChoices("HORIZON_ROSTER_SOURCE"),
+        description=("Where project rosters come from: 'peopleportal' (the T3.1 service API) or "
+                     "'authentik' (read the same groups from Authentik until T3.1 is deployed)."),
+    )
+    peopleportal_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HORIZON_PEOPLEPORTAL_BASE_URL"),
+        description="People Portal base URL for the Horizon service API (T3.1).",
+    )
+    peopleportal_service_token: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "HORIZON_PEOPLEPORTAL_SERVICE_TOKEN", "HORIZON_SERVICE_TOKEN"
+        ),
+        description="Shared secret matching People Portal's HORIZON_SERVICE_TOKEN.",
+    )
+    season_type: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HORIZON_SEASON_TYPE"),
+        description="Semester to ingest: FALL or SPRING.",
+    )
+    season_year: int | None = Field(
+        default=None,
+        validation_alias=AliasChoices("HORIZON_SEASON_YEAR"),
+        description="Semester year to ingest, e.g. 2026.",
+    )
 
     def require_gitea_url(self) -> str:
         return _required(self.gitea_url, "HORIZON_GITEA_URL")
