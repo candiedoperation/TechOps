@@ -42,6 +42,7 @@ import { RedisClient } from "./clients/RedisClient";
 import { CustomValidationError, ResourceAccessError } from "./utils/errors";
 import { ENABLED_SHARED_RESOURCES } from "./config";
 import { logger, requestLogger } from "./utils/logger";
+import { developmentUiRedirect } from "./utils/development-ui-redirect";
 import { agendaClient } from "./clients/AgendaClient";
 import { authenticateGiteaWebhook } from "./utils/gitea-webhook-auth";
 import { describeUnknownError } from "./utils/errors";
@@ -138,6 +139,11 @@ ApiRouter.use(
 /* Register & Setup Catch All Route for Public Dir */
 RegisterRoutes(ApiRouter);
 app.use(ApiRouter);
+
+// The source-tree UI is an empty build placeholder; Vite serves development UI.
+app.use(
+    developmentUiRedirect(ENVIRONMENT, process.env.PEOPLEPORTAL_WEBUI_ORIGIN),
+);
 
 app.get(["/onboard", "/onboard/*splat"], (req, res) => {
     res.sendFile(path.join(__dirname, "ui", "index.html"));

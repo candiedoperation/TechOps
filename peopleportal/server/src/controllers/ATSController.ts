@@ -1929,6 +1929,7 @@ export class ATSController extends Controller {
             subject: `Congrats! You're accepted to ${teamInfo.attributes.friendlyName}`,
             templateName: "RecruitExistingMemberAcceptance",
             templateVars: {
+                welcomeUrl: `${process.env.PEOPLEPORTAL_BASE_URL}/welcome`,
                 inviteeName: applicant.fullName,
                 invitorName: authorizedUser.name,
                 teamName: teamInfo.attributes.friendlyName,

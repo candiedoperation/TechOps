@@ -1,3 +1,5 @@
+import { MemberWelcome, MemberLanding } from "./MemberWelcome";
+import { TeamOnboardingEditor } from "./TeamOnboardingEditor";
 /**
   People Portal UI
   Copyright (C) 2026  Atheesh Thirumalairajan
@@ -221,10 +223,12 @@ export const CorpDashboard = () => {
                 </header>
                 <div className="flex flex-1 flex-col gap-4 p-6 pt-0 min-h-0 overflow-y-auto">
                     <Routes>
+                        <Route path="/welcome" element={<MemberWelcome />} />
                         <Route
-                            path="/"
-                            element={<Navigate to="/org/people" />}
+                            path="/org/teams/:teamId/onboarding"
+                            element={<TeamOnboardingEditor />}
                         />
+                        <Route path="/" element={<MemberLanding />} />
                         <Route
                             path="/org"
                             element={<Navigate to="/org/people" />}

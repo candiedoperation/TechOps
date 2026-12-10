@@ -59,6 +59,12 @@ export class PeoplePortalClient implements SharedResourceClient {
                 "Enabling this allows members to modify all permissions for all subteams",
         },
 
+        "corp:onboardingmgmt": {
+            friendlyName: "Allow Onboarding Management",
+            description:
+                "Allows members to edit and publish onboarding guides for this team and its subteams.",
+        },
+
         "corp:membermgmt": {
             friendlyName: "Allow Member Management",
             description:
