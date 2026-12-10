@@ -19,10 +19,26 @@
 import mongoose from "mongoose";
 import { Agenda } from "agenda";
 import { MongoBackend } from "@agendajs/mongo-backend";
-import { DefinedJobs, JobSchedulingData, RecurringJobs } from "./Jobs";
+import {
+    DefinedJobs,
+    JobSchedulingData,
+    RecurringJobs,
+    reconcileApplicationStageUpdateLocks,
+    recoverQueuedBulkApplicationUpdates,
+} from "./Jobs";
+import { logger } from "../../utils/logger";
+
+// Agenda exports this channel at runtime but omits it from its root type declarations.
+const { InMemoryNotificationChannel } = require("agenda") as {
+    InMemoryNotificationChannel: new () => Parameters<
+        Agenda["notifyVia"]
+    >[0];
+};
 
 export class AgendaClient {
     private static readonly TAG = "AgendaClient";
+    private static readonly ATS_RECOVERY_JOB =
+        "recoverQueuedBulkApplicationUpdates";
     private agenda: Agenda | undefined;
 
     constructor() {
@@ -41,6 +57,7 @@ export class AgendaClient {
                 mongo: mongoose.connection.db!,
             }),
             processEvery: dbQueryInterval,
+            notificationChannel: new InMemoryNotificationChannel(),
         });
 
         // Define all jobs
@@ -49,6 +66,14 @@ export class AgendaClient {
             const job = entry[1];
             this.agenda!.define(key, job.workerFunction, job.options);
         });
+
+        this.agenda!.define(AgendaClient.ATS_RECOVERY_JOB, async () => {
+            await this.reconcileAtsOperations();
+        });
+        await this.agenda!.every(
+            "5 minutes",
+            AgendaClient.ATS_RECOVERY_JOB,
+        );
 
         for (const entry of RecurringJobs) {
             // Agenda automatically checks for duplicates.
@@ -63,10 +88,41 @@ export class AgendaClient {
         }
 
         await this.agenda.start();
+        try {
+            await this.reconcileAtsOperations();
+        } catch (error: unknown) {
+            logger.error(
+                { err: error },
+                "Initial ATS operation reconciliation failed; the recurring recovery job will retry",
+            );
+        }
     }
 
     // Schedule a job to be run one time.
     public async scheduleJobOnce(jobData: JobSchedulingData) {
+        const payload = jobData.jobPayload;
+        if (
+            jobData.jobName === "sendBulkApplicationUpdates" &&
+            payload !== undefined &&
+            typeof payload === "object" &&
+            payload !== null &&
+            "jobId" in payload &&
+            typeof payload.jobId === "string"
+        ) {
+            await this.agenda!
+                .create(jobData.jobName, payload)
+                .unique(
+                    {
+                        name: jobData.jobName,
+                        "data.jobId": payload.jobId,
+                    },
+                    { insertOnly: true },
+                )
+                .schedule(jobData.runAt)
+                .save();
+            return;
+        }
+
         await this.agenda!.schedule(
             jobData.runAt,
             jobData.jobName,
@@ -77,6 +133,17 @@ export class AgendaClient {
 
     public async cancelJob(jobName: string, jobData: object) {
         await this.agenda!.cancel({ name: jobName, data: jobData });
+    }
+
+    private async reconcileAtsOperations(): Promise<void> {
+        await recoverQueuedBulkApplicationUpdates(async (jobId) => {
+            await this.scheduleJobOnce({
+                runAt: new Date(),
+                jobName: "sendBulkApplicationUpdates",
+                jobPayload: { jobId },
+            });
+        });
+        await reconcileApplicationStageUpdateLocks();
     }
 }
 

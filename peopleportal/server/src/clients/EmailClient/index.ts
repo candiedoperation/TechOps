@@ -121,5 +121,6 @@ export class EmailClient {
         console.log(`bcc: ${request.bcc ?? `None`}`);
         console.log(`Subject: ${request.subject}`);
         console.log(`Body Preview:\n${resolvedBody}`);
+        return { intercepted: true as const };
     }
 }

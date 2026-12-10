@@ -10,6 +10,19 @@
 .claude/worktrees
 .claude/settings.local.json
 *.DS_Store
+
+# Local environment files may contain credentials. Commit explicit templates only.
+.env
+.env.*
+!.env*.example
+
+# Generated Gitea development data, including database and private keys.
+/peopleportal/gitea/
+
+# Local compose files contain development-only credentials; use dev-stack instead.
+/docker-compose.yml
+/peopleportal/docker-compose.yml
+
 peopleportal/server/.env.development
 
 # Bootstrap script outputs (contain credentials)
