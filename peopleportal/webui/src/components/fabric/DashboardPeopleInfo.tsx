@@ -105,6 +105,7 @@ import {
     normalizeLinkedInProfileUrl,
 } from "@/lib/linkedin";
 import imageCompression from "browser-image-compression";
+import { PortfolioSettingsCard } from "./PortfolioSettingsCard";
 
 // --- Interfaces matching the Backend ---
 
@@ -1286,6 +1287,13 @@ export const DashboardPeopleInfo = () => {
                             </div>
                         )}
                     </section>
+
+                    {loggedInPk !== null && Number(userPk) === loggedInPk && (
+                        <PortfolioSettingsCard
+                            key={user.pk}
+                            username={user.username}
+                        />
+                    )}
 
                     {reviewTeams.length !== 0 && (
                         <section>
