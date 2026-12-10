@@ -398,23 +398,33 @@ export class OnboardingService {
             activeIntents.some((intent) => intent.includeClub)
         )
             await this.assign(userPk, "club", CLUB_GUIDE, 1);
-        // Existing members are not enrolled just by checking their home-page status.
-        const enrolled = optIn || activeIntents.length > 0 || !!hasClub;
-        if (enrolled) {
-            for (const [pk] of groups) {
-                const template = await OnboardingTemplate.findOne({
-                    teamPk: pk,
-                })
-                    .lean()
-                    .exec();
-                if (template?.published)
-                    await this.assign(
-                        userPk,
-                        pk,
-                        template.published,
-                        template.published.revision,
-                    );
+        // Team membership changes alone enroll members in the destination
+        // hierarchy. Club orientation also offers guides for their other teams.
+        const enrollmentScopes = new Set<string>();
+        if (
+            optIn ||
+            hasClub ||
+            activeIntents.some((intent) => intent.includeClub)
+        ) {
+            for (const pk of groups.keys()) enrollmentScopes.add(pk);
+        } else {
+            for (const { groupPk } of activeIntents) {
+                enrollmentScopes.add(groupPk);
+                const parentPk = groups.get(groupPk)?.parentPk;
+                if (parentPk) enrollmentScopes.add(parentPk);
             }
+        }
+        for (const pk of enrollmentScopes) {
+            const template = await OnboardingTemplate.findOne({ teamPk: pk })
+                .lean()
+                .exec();
+            if (template?.published)
+                await this.assign(
+                    userPk,
+                    pk,
+                    template.published,
+                    template.published.revision,
+                );
         }
         const assignments = await OnboardingAssignment.find({
             userPk,

@@ -127,13 +127,17 @@ test("invite intent enrolls only after current membership is confirmed and binds
     assert.equal(enrollment.userPk, 1);
     assert.equal(enrollment.email, undefined);
 });
-test("existing-member enrollment assigns team instructions without repeating club", async () => {
+test("existing-member enrollment assigns only the new team's guides without repeating club", async () => {
     await publish();
+    await publish("dev-a", "Developer setup");
+    const otherDraft = await service.saveDraft(3, "root-b", 0, guide());
+    await service.publish(3, "root-b", otherDraft.version);
+    users[1].groups.push("root-b");
     await OnboardingService.planMembership(1, "dev-a");
     const state = await service.getMine(1, false);
     assert.deepEqual(
-        state.guides.map((g) => g.scope),
-        ["root-a"],
+        new Set(state.guides.map((g) => g.scope)),
+        new Set(["root-a", "dev-a"]),
     );
 });
 test("repeated membership plans and concurrent reads preserve one assignment", async () => {
