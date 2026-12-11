@@ -26,6 +26,8 @@ import { DashboardTeamsList } from "@/components/fabric/DashboardTeamsList";
 import { OrgChartVisualization } from "@/components/fragments/OrgChartVisualization";
 import { OrgTeamRequestReview } from "@/components/fragments/OrgTeamRequestReview";
 import { PlatformLicenseInfo } from "@/components/fragments/PlatformLicenseInfo";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Surveys } from "./Surveys";
 import { ActiveTeams } from "./ActiveTeams";
 import { ArchiveTeams } from "./ArchiveTeams";
 import { TeamMeetings } from "./TeamMeetings";
@@ -80,6 +82,9 @@ const translateBreadcrumbPath = (path: string) => {
         case "recruitment":
             return "Recruitment Tracker";
 
+        case "surveys":
+            return "Surveys";
+
         case "meetings":
             return "Meetings";
 
@@ -118,7 +123,7 @@ export interface CorpUserInfo {
     isExecutive: boolean;
 }
 
-export const CorpDashboard = () => {
+const CorpDashboardContent = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbItem[]>([]);
@@ -168,8 +173,8 @@ export const CorpDashboard = () => {
                 try {
                     const userlistResponse: CorpUserInfo =
                         await response.json();
-                    setUserInfo((_) => userlistResponse);
-                } catch (e) {
+                    setUserInfo(userlistResponse);
+                } catch {
                     /* Backend likely returned a redirect to login page (HTML), so we should redirect */
                     window.location.href = `${PEOPLEPORTAL_SERVER_ENDPOINT}/api/auth/login?return_to=${encodeURIComponent(window.location.href)}`;
                 }
@@ -235,7 +240,7 @@ export const CorpDashboard = () => {
                         />
                         <Route
                             path="/org/people/:userPk"
-                            element={<DashboardPeopleInfo />}
+                            element={<DashboardPeopleInfo executivePk={userInfo.isExecutive ? userInfo.pk : undefined} />}
                         />
                         <Route
                             path="/org/teams"
@@ -275,6 +280,7 @@ export const CorpDashboard = () => {
                             path="/org/orgchart"
                             element={<OrgChartVisualization />}
                         />
+                        <Route path="/surveys" element={<Surveys userPk={userInfo.pk} />} />
                         <Route path="/community/events" element={<Events />} />
                         <Route
                             path="/community/events/:eventId/attendance"
@@ -308,5 +314,14 @@ export const CorpDashboard = () => {
                 </div>
             </SidebarInset>
         </SidebarProvider>
+    );
+};
+
+export const CorpDashboard = () => {
+    const [queryClient] = React.useState(() => new QueryClient());
+    return (
+        <QueryClientProvider client={queryClient}>
+            <CorpDashboardContent />
+        </QueryClientProvider>
     );
 };

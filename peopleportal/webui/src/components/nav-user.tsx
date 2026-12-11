@@ -46,7 +46,6 @@ export function NavUser({
         name: string;
         email: string;
         avatar: string;
-        pk: number;
     };
 }) {
     const { isMobile } = useSidebar();

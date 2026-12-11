@@ -99,6 +99,7 @@ import {
     CommandList,
 } from "@/components/ui/command";
 import { Slider } from "@/components/ui/slider";
+import { LeadSurveyScores } from "./LeadSurveyScores";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import {
     LINKEDIN_PROFILE_ERROR,
@@ -338,7 +339,7 @@ const MonthYearPicker = ({
     );
 };
 
-export const DashboardPeopleInfo = () => {
+export const DashboardPeopleInfo = ({ executivePk }: { executivePk?: number | undefined }) => {
     const { userPk } = useParams<{ userPk: string }>();
     const navigate = useNavigate();
     const [user, setUser] = useState<UserInformationDetail | null>(null);
@@ -1090,6 +1091,15 @@ export const DashboardPeopleInfo = () => {
 
                 {/* Right Column: Main Content */}
                 <div className="flex-1 min-w-0 space-y-6 overflow-y-auto scrollbar-hidden">
+                    {executivePk && userPk ? (
+                        <LeadSurveyScores
+                            leadPk={userPk}
+                            viewerPk={executivePk}
+                            projectNames={new Map([...userTeamsMap].map(([pk, team]) => [
+                                pk, team.friendlyName || team.name,
+                            ]))}
+                        />
+                    ) : null}
                     {/* Section 1: Personal Details Grid */}
                     <section>
                         <h2 className="text-base font-semibold mb-3 flex items-center gap-2 text-muted-foreground">

@@ -16,6 +16,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { useQuery } from "@tanstack/react-query";
+import { pendingSurveysQuery } from "@/lib/surveys";
 import { Link } from "react-router-dom";
 import * as React from "react";
 import {
@@ -24,6 +26,7 @@ import {
     BookOpen,
     Building2,
     CrownIcon,
+    ClipboardListIcon,
     FingerprintIcon,
     FolderGit2Icon,
     LifeBuoyIcon,
@@ -50,7 +53,7 @@ import {
 import logo from "../assets/logo.svg";
 import type { CorpUserInfo } from "@/pages/CorpDashboard";
 
-const buildNavMain = (isExecutive: boolean) => {
+const buildNavMain = (isExecutive: boolean, pendingSurveys: number | undefined) => {
     const sections = [
         {
             title: "Organization",
@@ -90,6 +93,7 @@ const buildNavMain = (isExecutive: boolean) => {
             icon: Users,
             items: [
                 { icon: TicketIcon, title: "Events", url: "/community/events" },
+                { icon: ClipboardListIcon, title: "Surveys", url: "/surveys", count: pendingSurveys },
             ],
         },
         {
@@ -135,8 +139,10 @@ const buildNavMain = (isExecutive: boolean) => {
 };
 
 export function AppSidebar({
+    userInfo,
     ...props
 }: React.ComponentProps<typeof Sidebar> & { userInfo: CorpUserInfo }) {
+    const { data } = useQuery(pendingSurveysQuery(userInfo.pk));
     return (
         <Sidebar variant="inset" {...props}>
             <SidebarHeader>
@@ -161,16 +167,15 @@ export function AppSidebar({
                 </SidebarMenu>
             </SidebarHeader>
             <SidebarContent>
-                <NavMain items={buildNavMain(props.userInfo.isExecutive)} />
+                <NavMain items={buildNavMain(userInfo.isExecutive, data?.assignments.length)} />
             </SidebarContent>
             <SidebarFooter>
                 <NavUser
                     user={{
-                        pk: props.userInfo.pk,
-                        name: props.userInfo.name,
-                        email: props.userInfo.email,
-                        avatar: props.userInfo.avatar,
-                        pk: props.userInfo.pk,
+                        pk: userInfo.pk,
+                        name: userInfo.name,
+                        email: userInfo.email,
+                        avatar: userInfo.avatar,
                     }}
                 />
             </SidebarFooter>
